@@ -137,6 +137,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
+- preflight is a development dependency alone, where `.dependencies` listed it too: a game that depends on riverrun
+  no longer fetches preflight and its tools.
+- The properties over any bytes (facts and flows restored, stories and templates read, a checked story, a damaged
+  story and string table) run under shakedown's `check`, as the reader's already did, where they ran on
+  `std.testing.fuzz`: a failure shrinks to a tape that replays it.
 - A `one of` fact always holds one of its values: it starts, and a reset puts it back, at its first listed value;
   `facts.Value.none` is gone, a snapshot and the JSON form always name the value, and a value a save names that the
   story no longer lists is lost to the first value and reported. A `one of` moment lists first the value meaning

@@ -566,10 +566,11 @@ test "a line held when the flows are saved is held again once restored, worded a
 }
 
 test "any bytes restore as flows or are refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [512]u8 = undefined;
-            const bytes = input[0..smith.sliceWithHash(&input, 0)];
+            const bytes = shakedown.gen.bytesInto(case.source, &input);
             var lives: testing.Lives = .{};
             const t = try Told.init(gpa, try kitchen(), &lives, testing.Lives.impls);
             defer t.deinit();
@@ -586,10 +587,11 @@ test "any bytes restore as flows or are refused, never crash" {
 }
 
 test "any choices, interruptions and outcomes over a valid story are told or refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [256]u8 = undefined;
-            const ops = input[0..smith.sliceWithHash(&input, 0)];
+            const ops = shakedown.gen.bytesInto(case.source, &input);
             var lives: testing.Lives = .{};
             var persuader: Persuader = .{};
             const told = [_]*Told{ try Told.init(gpa, try kitchen(), &lives, testing.Lives.impls), try Told.init(gpa, try persuasion(), &persuader, Persuader.impls), try Told.plain(gpa, try night()) };

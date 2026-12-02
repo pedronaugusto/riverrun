@@ -217,6 +217,8 @@ pub fn dev(b: *std.Build, kit: type) void {
     const p = package.builder;
     const filters: []const []const u8 = if (test_filter) |filter| &.{filter} else &.{};
     const test_step = b.step("test", "Run the tests");
+    // The properties: shakedown, for the tests alone.
+    const shakedown = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown");
     const runtime = b.addTest(.{
         .name = "riverrun-tests",
         .filters = filters,
@@ -227,15 +229,14 @@ pub fn dev(b: *std.Build, kit: type) void {
             .imports = runtimeImports(p, target, optimize),
         }),
     });
+    runtime.root_module.addImport("shakedown", shakedown);
     test_step.dependOn(&b.addRunArtifact(runtime).step);
     const imports = compilerImports(p, package.module("riverrun"), target, optimize) orelse return;
-    const shakedown = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown");
     const compiler_tests = b.addTest(.{
         .name = "riverrun-compiler-tests",
         .filters = filters,
         .root_module = b.createModule(.{ .root_source_file = p.path("src/compiler.zig"), .target = target, .optimize = optimize, .imports = imports }),
     });
-    // The reader's properties: shakedown, for the tests alone.
     compiler_tests.root_module.addImport("shakedown", shakedown);
     test_step.dependOn(&b.addRunArtifact(compiler_tests).step);
     test_step.dependOn(&b.addRunArtifact(toolsTests(b, package, shakedown, filters) orelse return).step);

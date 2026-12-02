@@ -137,15 +137,16 @@ test "damaged bytes are refused" {
 // Patches a built story at places the fuzzer picks, then reads it: a story
 // that passes must be safe to walk end to end.
 test "any damage to a story is refused or read safely, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             const gpa = std.testing.allocator;
             var built = try testing.kitchen(gpa);
             defer built.deinit(gpa);
             const bytes = built.graph;
-            while (!smith.eosWithHash(1)) {
-                const at = smith.indexWithHash(bytes.len, 2);
-                bytes[at] = smith.valueWithHash(u8, 3);
+            while (shakedown.gen.boolean(case.source)) {
+                const at = shakedown.gen.intRange(case.source, usize, 0, bytes.len - 1);
+                bytes[at] = shakedown.gen.int(case.source, u8);
             }
             const story = Story.init(bytes, .{ .verify_hash = false }) catch return;
             walk(&story);
@@ -156,15 +157,16 @@ test "any damage to a story is refused or read safely, never crash" {
 }
 
 test "any bytes are a string table or refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             const gpa = std.testing.allocator;
             var built = try testing.kitchen(gpa);
             defer built.deinit(gpa);
             const bytes = built.strings;
-            while (!smith.eosWithHash(4)) {
-                const at = smith.indexWithHash(bytes.len, 5);
-                bytes[at] = smith.valueWithHash(u8, 6);
+            while (shakedown.gen.boolean(case.source)) {
+                const at = shakedown.gen.intRange(case.source, usize, 0, bytes.len - 1);
+                bytes[at] = shakedown.gen.int(case.source, u8);
             }
             const words = strings.Strings.init(bytes, .{ .verify_hash = false }) catch return;
             for (0..words.len()) |i| _ = words.at(@intCast(i));

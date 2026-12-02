@@ -278,10 +278,11 @@ test "a plural's branches are labelled by category, and a missing one falls back
 }
 
 test "any bytes are a template or refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [256]u8 = undefined;
-            const bytes = input[0..smith.sliceWithHash(&input, 0)];
+            const bytes = shakedown.gen.bytesInto(case.source, &input);
             validate(bytes, null) catch return;
             const Resolver = struct {
                 pub fn value(_: @This(), _: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {

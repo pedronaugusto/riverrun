@@ -286,10 +286,11 @@ test "an unclosed brace is reported" {
 }
 
 test "any bytes are read or refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [512]u8 = undefined;
-            const bytes = input[0..smith.sliceWithHash(&input, 0)];
+            const bytes = shakedown.gen.bytesInto(case.source, &input);
             var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
             defer arena.deinit();
             var diags: source.Diagnostics = .{};
