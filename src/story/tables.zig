@@ -12,7 +12,7 @@ const aegis = @import("aegis");
 
 comptime {
     // Records are viewed in place: every target riverrun builds for is little-endian.
-    if (builtin.cpu.arch.endian() != .little) @compileError("riverrun reads its compiled format on little-endian hosts");
+    if (builtin.target.cpu.arch.endian() != .little) @compileError("riverrun reads its compiled format on little-endian hosts");
 }
 
 pub const Error = error{

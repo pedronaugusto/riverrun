@@ -148,7 +148,7 @@ clock_was: []i64,
 changes_of: []std.ArrayList(u32),
 /// The story's moments, cleared once every condition has seen them.
 moments: []const FactId,
-marked: std.DynamicBitSetUnmanaged = .{},
+marked: std.bit_set.Dynamic = .{},
 /// Bumped stamps since the last step.
 bumped: std.ArrayList(StampKey) = .empty,
 watcher: facts.Watcher,
@@ -502,7 +502,7 @@ const Filing = struct { id: u32, cond: *Cond };
 fn file(w: *Watch, c: *Cond, id: u32, also: []const Read) Error!void {
     const terms = c.terms;
     const at: Filing = .{ .id = id, .cond = c };
-    var compared: std.DynamicBitSetUnmanaged = try .initEmpty(w.gpa, terms.len);
+    var compared: std.bit_set.Dynamic = try .initEmpty(w.gpa, terms.len);
     defer compared.deinit(w.gpa);
     try w.comparisons(at, &compared);
     // every term a comparison did not account for is read as it is
@@ -561,7 +561,7 @@ fn fileKey(w: *Watch, at: Filing, f: FactId, key: facts.Key) Error!void {
 // can flip only where the value passes the rest, so it waits in the clock's heap. What else the comparison reads is
 // filed as it is, and wakes it; a comparison that reads two clocks, or one twice, or one inside a query's
 // arguments, is not taken here, and each clock it reads wakes it as a fact.
-fn comparisons(w: *Watch, at: Filing, compared: *std.DynamicBitSetUnmanaged) Error!void {
+fn comparisons(w: *Watch, at: Filing, compared: *std.bit_set.Dynamic) Error!void {
     const terms = at.cond.terms;
     if (terms.len < 3) return;
     // where the value each term leaves begins

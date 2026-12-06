@@ -17,7 +17,7 @@ pub fn build(b: *std.Build) void {
 }
 
 /// The arguments a package is asked with for a story's build.
-pub const Building = struct { target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode };
+pub const Building = struct { target: std.Build.ResolvedTarget, optimize: std.lang.Optimize };
 
 /// How a story's build asks for riverrun, and for each package whose compiler side its vocabulary imports: for the
 /// machine doing the building, ReleaseSafe. Zig keeps one instance of a package for one set of arguments, and every
@@ -699,7 +699,7 @@ pub fn addExcerptsTest(b: *std.Build, dep: *std.Build.Dependency, options: Excer
 
 // A story compiled as a game's build compiles one: through `addStory`, with a package's compiler side registered,
 // then embedded and told by a test built for `target`.
-fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, filters: []const []const u8) ?*std.Build.Step.Compile {
+fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, filters: []const []const u8) ?*std.Build.Step.Compile {
     const river = b.dependency("riverrun", building(b));
     const p = river.builder;
     const stall = b.createModule(.{
@@ -729,14 +729,14 @@ fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 }
 
 // The runtime needs aegis alone.
-fn runtimeImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const std.Build.Module.Import {
+fn runtimeImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const aegis = b.dependency("aegis", .{ .target = target, .optimize = optimize });
     return b.allocator.dupe(std.Build.Module.Import, &.{.{ .name = "aegis", .module = aegis.module("aegis") }}) catch @panic("OOM");
 }
 
 // The compiler stands on the runtime and adds xenoglyph, for widths, and strand, for the JSON forms: both lazy,
 // so null until they are fetched.
-fn compilerImports(b: *std.Build, runtime: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) ?[]const std.Build.Module.Import {
+fn compilerImports(b: *std.Build, runtime: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) ?[]const std.Build.Module.Import {
     const aegis = b.dependency("aegis", .{ .target = target, .optimize = optimize });
     // not yet fetched: the toolchain fetches them, then runs the build again
     const xenoglyph = b.dependencyLazy("xenoglyph", .{ .target = target, .optimize = optimize }) catch return null;

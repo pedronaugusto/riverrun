@@ -51,7 +51,7 @@ watch: Watch,
 rules: []Rule,
 /// By rules section, its first rule and how many it has.
 sections: []struct { id: story.SectionId, first: u32, len: u32 },
-touched: std.DynamicBitSetUnmanaged,
+touched: std.bit_set.Dynamic,
 fired: std.ArrayList(Fired) = .empty,
 
 /// Every rule of `s`, watched over `store`. The story, store, host and owners outlive it.
@@ -78,7 +78,7 @@ pub fn init(gpa: std.mem.Allocator, s: *const story.Story, store: facts.Store, h
             try rules.append(gpa, .{ .section = id, .candidate = index });
         }
     }
-    const touched: std.DynamicBitSetUnmanaged = try .initEmpty(gpa, sections.items.len);
+    const touched: std.bit_set.Dynamic = try .initEmpty(gpa, sections.items.len);
     return .{ .watch = w, .rules = try rules.toOwnedSlice(gpa), .sections = try sections.toOwnedSlice(gpa), .touched = touched };
 }
 
@@ -101,9 +101,9 @@ pub fn step(r: *Rules) Error![]const Fired {
     const s = r.watch.story;
     r.touched.unsetAll();
     for (evaluated) |e| r.touched.set(r.sectionOf(e.user));
-    var holds: std.DynamicBitSetUnmanaged = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
+    var holds: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
     for (evaluated) |e| if (e.holds) holds.set(e.user);
-    var evaluated_now: std.DynamicBitSetUnmanaged = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
+    var evaluated_now: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
     for (evaluated) |e| evaluated_now.set(e.user);
     var it = r.touched.iterator(.{});
     while (it.next()) |si| {

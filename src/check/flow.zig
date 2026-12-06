@@ -145,7 +145,7 @@ const Graph = struct {
     labels: []const sym.LabelId,
     /// Where the flow goes from each entry; `far` where it goes by way of another section or a caller.
     edges: std.ArrayList(struct { from: usize, to: usize, far: bool }) = .empty,
-    reach: std.AutoHashMapUnmanaged(*const ast.Stmt, std.DynamicBitSetUnmanaged) = .empty,
+    reach: std.AutoHashMapUnmanaged(*const ast.Stmt, std.bit_set.Dynamic) = .empty,
 
     fn init(c: *Checker, id: sym.SectionId) Error!Graph {
         const s = c.section(id);
@@ -188,7 +188,7 @@ const Graph = struct {
     }
 
     // The entries the flows written in `s` and under it come in at; by this section's own flows alone when `local`.
-    fn targetsOf(g: *const Graph, s: *const ast.Stmt, local: bool, out: *std.DynamicBitSetUnmanaged) void {
+    fn targetsOf(g: *const Graph, s: *const ast.Stmt, local: bool, out: *std.bit_set.Dynamic) void {
         switch (s.kind) {
             .line, .effect => {},
             .flow => |*f| g.target(f, local, out),
@@ -202,7 +202,7 @@ const Graph = struct {
         }
     }
 
-    fn target(g: *const Graph, f: *const ast.Flow, local: bool, out: *std.DynamicBitSetUnmanaged) void {
+    fn target(g: *const Graph, f: *const ast.Flow, local: bool, out: *std.bit_set.Dynamic) void {
         if (f.kind == .call) return;
         const e = g.entryOf(f) orelse return;
         if (!(local and e.far)) out.set(e.at);
@@ -218,7 +218,7 @@ const Graph = struct {
 
     // Whether the entries in `targets` lead, by the section's flows (its own alone when `local`), to an entry
     // `point` is reached from.
-    fn leadsBack(g: *const Graph, targets: *const std.DynamicBitSetUnmanaged, point: *const ast.Stmt, local: bool) Error!bool {
+    fn leadsBack(g: *const Graph, targets: *const std.bit_set.Dynamic, point: *const ast.Stmt, local: bool) Error!bool {
         const from = g.reach.get(point) orelse return false;
         var seen = try targets.clone(g.c.arena);
         var grew = true;
@@ -240,7 +240,7 @@ const Graph = struct {
 const Ways = struct {
     g: *Graph,
     ends: std.ArrayList(syntax.Span) = .empty,
-    from: std.DynamicBitSetUnmanaged,
+    from: std.bit_set.Dynamic,
     /// The flow may also come here past a choice point whose choices were closed, by no way the run-off check
     /// counts: whether every choice there can be closed at once is the game's facts' to say.
     quiet: bool = false,
@@ -406,7 +406,7 @@ const Ways = struct {
     fn comesBack(w: *const Ways, stmts: []const ast.Stmt, here: *const ast.Stmt, local: bool) Error!bool {
         const g = w.g;
         if (g.first) return true;
-        var targets: std.DynamicBitSetUnmanaged = try .initEmpty(g.c.arena, g.count);
+        var targets: std.bit_set.Dynamic = try .initEmpty(g.c.arena, g.count);
         for (stmts) |*s| g.targetsOf(s, local, &targets);
         if (targets.count() == 0) return false;
         return g.leadsBack(&targets, here, local);
@@ -423,7 +423,7 @@ fn closable(c: *const Checker, ch: *const ast.Choice) bool {
 fn leadsTo(c: *Checker, from: sym.SectionId, to: sym.SectionId) bool {
     if (from.eql(to)) return true;
     const n = c.sections.items.len;
-    var seen = std.DynamicBitSetUnmanaged.initEmpty(c.arena, n) catch return true;
+    var seen = std.bit_set.Dynamic.initEmpty(c.arena, n) catch return true;
     var queue: std.ArrayList(sym.SectionId) = .empty;
     queue.append(c.arena, from) catch return true;
     seen.set(from.raw());
@@ -442,7 +442,7 @@ fn leadsTo(c: *Checker, from: sym.SectionId, to: sym.SectionId) bool {
 fn reach(c: *Checker) Error!void {
     const n = c.sections.items.len;
     if (n == 0) return;
-    var reached = try std.DynamicBitSetUnmanaged.initEmpty(c.arena, n);
+    var reached = try std.bit_set.Dynamic.initEmpty(c.arena, n);
     var queue: std.ArrayList(sym.SectionId) = .empty;
     if (c.options.entries.len > 0) {
         for (c.options.entries) |name| {
@@ -453,7 +453,7 @@ fn reach(c: *Checker) Error!void {
             if (c.sections.items[id.raw()].kind != .other) try c.entries.append(c.arena, id);
         }
     } else {
-        var led = try std.DynamicBitSetUnmanaged.initEmpty(c.arena, n);
+        var led = try std.bit_set.Dynamic.initEmpty(c.arena, n);
         for (c.edges.items) |e| if (!e.from.eql(e.to)) led.set(e.to.raw());
         for (0..n) |i| {
             const kind = c.sections.items[i].kind;
