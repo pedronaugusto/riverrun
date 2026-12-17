@@ -18,6 +18,11 @@ const FactId = value.FactId;
 /// The most marks the log keeps: a reader further behind asks the stamps.
 pub const log_size = 4096;
 
+/// Where the mark at stamp `t` is kept in the log.
+fn slot(t: u64) usize {
+    return @intCast(t % log_size); // safe: below log_size
+}
+
 /// One mark: the fact that changed, and for a fact kept per thing the key that did, where the store said.
 pub const Mark = struct { fact: FactId, key: ?value.Key = null };
 
@@ -44,13 +49,13 @@ pub const Changes = struct {
     pub fn mark(c: *Changes, fact: FactId) void {
         c.clock += 1;
         c.stamps[fact.raw()] = c.clock;
-        c.log[c.clock % log_size] = .{ .fact = fact };
+        c.log[slot(c.clock)] = .{ .fact = fact };
     }
 
     /// Called by a store when a fact kept per thing changes for `key`: what reads that key alone is told.
     pub fn markKey(c: *Changes, fact: FactId, key: value.Key) void {
         c.mark(fact);
-        c.log[c.clock % log_size].key = key;
+        c.log[slot(c.clock)].key = key;
     }
 
     /// The marks since stamp `since`, oldest first, while the log holds them all with room to spare for what
@@ -68,7 +73,7 @@ pub const Changes = struct {
         pub fn next(m: *Marks) ?Mark {
             if (m.at == m.to) return null;
             m.at += 1;
-            return m.changes.log[m.at % log_size];
+            return m.changes.log[slot(m.at)];
         }
     };
 

@@ -78,10 +78,10 @@ pub fn make(section: []const u8, part: []const u8, ordinal: u32, words: []const 
     h.update(words);
     var bits = h.final();
     var id: [length]u8 = undefined;
-    id[0] = first[bits % first.len];
+    id[0] = first[@intCast(bits % first.len)]; // safe: below first.len
     bits /= first.len;
     for (id[1..]) |*c| {
-        c.* = rest[bits % rest.len];
+        c.* = rest[@intCast(bits % rest.len)]; // safe: below rest.len
         bits /= rest.len;
     }
     return id;

@@ -139,7 +139,7 @@ fn shuffled(cx: eval.Context, fact: facts.FactId, arity: u8, state: i64) u8 {
     for (order[0..arity], 0..) |*o, i| o.* = @intCast(i); // safe: below max_slots
     var i: usize = arity;
     while (i > 1) : (i -= 1) {
-        const j = rng.next() % i;
+        const j: usize = @intCast(rng.next() % i); // safe: below i
         std.mem.swap(u8, &order[i - 1], &order[j]);
     }
     return order[@intCast(@mod(state, arity))]; // safe: below arity

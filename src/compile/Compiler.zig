@@ -153,7 +153,7 @@ pub const Where = struct {
             .terms => |r| .{ w.terms, r.start },
         };
         if (i >= list.len) return null;
-        const span = list[i];
+        const span = list[@intCast(i)]; // safe: below list.len
         if (span.start == syntax.Span.none.start) return null;
         return span;
     }
