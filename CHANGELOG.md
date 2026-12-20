@@ -137,6 +137,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
+- Pins aegis 0.5.0, xenoglyph 0.6.2, strand 0.16.0 and ensign 0.4.1, and requires Zig 0.17.1
+  (`minimum_zig_version`), the family's Zig; development on preflight 0.21.1 and shakedown 0.8.0, with the release
+  tier's Linux legs laid out by their measured seconds (`legs_seconds` in ci/workflow.json).
 - preflight is a development dependency alone, where `.dependencies` listed it too: a game that depends on riverrun
   no longer fetches preflight and its tools.
 - The properties over any bytes (facts and flows restored, stories and templates read, a checked story, a damaged
@@ -166,9 +169,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   first choice's row; a fact an effect the reader refused would have written is not also warned of as one nothing
   sets (`ast.File.unread_writes`).
 - The program writes standard output and standard error as streams through ensign's `stdout` and `stderr`, so
-  output appended to a file (`>> log`) is appended and the two sharing a file follow each other. Pins ensign
-  1e6ff3c (on ensign main 9689f8e) and shakedown 5dad84d, and with them the family move's aegis f52eabe and
-  xenoglyph ab4d381.
+  output appended to a file (`>> log`) is appended and the two sharing a file follow each other.
 - `Running.StandIn.name`: the name the play knows a thing by, so a package's news can say whom a role holds.
 - `walk` fires the story's rules as a game does, so play and walk are held equal on stories with rules.
 - `Play.Stop.at` (a `story.At`) replaces `Stop.step`; `Play.Options.steps` is null for the story's own bound.

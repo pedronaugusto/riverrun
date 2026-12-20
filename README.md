@@ -16,7 +16,7 @@ it. The design is [docs/design.md](docs/design.md). A writer starts with [the ma
 
 ## Install
 
-Requires Zig 0.17. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/riverrun`. The runtime is the
+Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/riverrun`. The runtime is the
 `riverrun` module, on aegis alone. A game's build compiles its stories with `addStory`, which takes the dependency
 as `riverrun.building(b)` asks for it, the `.river` files, and the Zig file that declares the game's vocabulary:
 

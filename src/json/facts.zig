@@ -11,6 +11,7 @@
 //! snapshot does.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const strand = @import("strand");
 const riverrun = @import("riverrun");
 const value = riverrun.facts;
@@ -103,7 +104,7 @@ fn fill(arena: std.mem.Allocator, d: value.Decl, v: Value, e: anytype) !void {
 
 /// Restores `scope` from its JSON form, as `Memory.restore` does from bytes.
 pub fn read(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, story_hash: u64, bytes: []const u8) ReadError!snapshot.Report {
-    const doc = strand.json.parseLeaky(Document, arena, bytes, .{}) catch |err| switch (err) {
+    const doc = strand.json.parseLeaky(Document, arena, bytes, .{}, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.Malformed,
     };
@@ -170,10 +171,10 @@ test "a scope's JSON form reads back to the same facts" {
     defer n.deinit();
     const report = try read(&n, arena.allocator(), testing.life_scope, 0xbeef, out.written());
     try std.testing.expect(report.same_story);
-    try std.testing.expectEqual(@as(u16, 0), n.get(testing.life).one_of);
+    try expect.equal(@as(u16, 0), n.get(testing.life).one_of);
     try std.testing.expect(n.get(testing.kept).set_of.isSet(1));
-    try std.testing.expectEqual(@as(i64, -3), n.get(testing.hour).int);
-    try std.testing.expectError(error.Malformed, read(&n, arena.allocator(), testing.life_scope, 0, "{\"story\":1}"));
+    try expect.equal(@as(i64, -3), n.get(testing.hour).int);
+    try expect.failure(error.Malformed, read(&n, arena.allocator(), testing.life_scope, 0, "{\"story\":1}"));
 }
 
 test "any bytes are read as JSON facts or refused, never crash" {
