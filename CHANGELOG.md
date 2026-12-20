@@ -4,8 +4,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Changed
 
+- Pins xenoglyph 0.6.3 and strand 0.16.1 and ensign 0.4.2 and aegis 0.5.1.
 - Development on preflight 0.23.1, the workflow generated for it; `site` in ci/preflight.json says what the package
   is in a release's `site.json`.
 
