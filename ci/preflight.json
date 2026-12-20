@@ -1,4 +1,5 @@
 {
+  "site": {"description": "Stories written in .river files, read, checked and run", "category": "games", "license": "MIT"},
   "shipped": {
     "tools": "The riverrun program's front, tools/riverrun.zig: a game's build compiles it with its vocabulary through addProgram and addStory, to check, tag and compile its story."
   }
