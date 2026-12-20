@@ -6,6 +6,7 @@
 //! other end in a named error.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const facts = @import("../facts.zig");
 const story = @import("../story.zig");
 const run = @import("../run.zig");
@@ -79,19 +80,19 @@ test "a rule fires when its condition becomes true, and a section fires its firs
     defer f.deinit();
     var r = try f.rules(.{});
     defer r.deinit();
-    try std.testing.expectEqual(@as(usize, 0), (try r.step()).len);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
     try f.memory.set(f.fact("pulled"), .{ .boolean = true });
     const fired = try r.step();
-    try std.testing.expectEqual(@as(usize, 1), fired.len);
+    try expect.equal(@as(usize, 1), fired.len);
     try std.testing.expectEqualStrings("first", fired[0].name);
     try f.apply(fired);
     // still true: it does not fire again, and the rule that became true with it waits to become true again
-    try std.testing.expectEqual(@as(usize, 0), (try r.step()).len);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
     try f.memory.set(f.fact("pulled"), .{ .boolean = false });
-    try std.testing.expectEqual(@as(usize, 0), (try r.step()).len);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
     try f.memory.set(f.fact("pulled"), .{ .boolean = true });
     try f.apply(try r.step());
-    try std.testing.expectEqual(@as(i64, 2), f.memory.get(f.fact("lever")).int);
+    try expect.equal(@as(i64, 2), f.memory.get(f.fact("lever")).int);
 }
 
 test "a clock wakes only what is due: honor drifts back a point every ten seconds it is left alone" {
@@ -122,8 +123,8 @@ test "a clock wakes only what is due: honor drifts back a point every ten second
         try f.apply(fired);
     }
     // ten seconds after each change: at 10, 20 and 30, then honor is 0 and it rests
-    try std.testing.expectEqual(@as(i64, 0), f.memory.get(f.fact("honor")).int);
-    try std.testing.expectEqual(@as(i64, 3), f.memory.get(f.story.candidate(f.story.section(f.story.sectionNamed("honor").?).candidates.start).visits).int);
+    try expect.equal(@as(i64, 0), f.memory.get(f.fact("honor")).int);
+    try expect.equal(@as(i64, 3), f.memory.get(f.story.candidate(f.story.section(f.story.sectionNamed("honor").?).candidates.start).visits).int);
     // the clock ticked 40 times and the rule was evaluated only where it could flip, or where honor changed
     try std.testing.expect(evaluated <= 8);
 }
@@ -149,8 +150,8 @@ test "a budget changes when a condition is evaluated, never what fires" {
         if (steps == 10) return error.TestBudgetNeverFinished;
         try f.apply(try r.step());
     }
-    try std.testing.expectEqual(@as(usize, 3), steps);
-    try std.testing.expectEqual(@as(usize, 0), (try r.step()).len);
+    try expect.equal(@as(usize, 3), steps);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
 }
 
 test "what a rule held is kept in the facts, so a new watch fires nothing twice" {
@@ -171,8 +172,8 @@ test "what a rule held is kept in the facts, so a new watch fires nothing twice"
     }
     var again = try f.rules(.{});
     defer again.deinit();
-    try std.testing.expectEqual(@as(usize, 0), (try again.step()).len);
-    try std.testing.expectEqual(@as(i64, 1), f.memory.get(f.fact("times")).int);
+    try expect.equal(@as(usize, 0), (try again.step()).len);
+    try expect.equal(@as(i64, 1), f.memory.get(f.fact("times")).int);
 }
 
 test "rules that keep firing each other end in a named error" {
@@ -187,7 +188,7 @@ test "rules that keep firing each other end in a named error" {
     defer f.deinit();
     var r = try f.rules(.{});
     defer r.deinit();
-    try std.testing.expectError(error.NoFixedPoint, r.settle(&f, Fixture.apply));
+    try expect.failure(error.NoFixedPoint, r.settle(&f, Fixture.apply));
 }
 
 const Stock = struct {
@@ -221,7 +222,7 @@ test "a stamp wakes only the conditions filed under its keys" {
     // another kind's stock moved: nothing is evaluated
     try r.watch.bump("stock", &.{.{ .int = 4 }});
     _ = try r.step();
-    try std.testing.expectEqual(@as(usize, 0), r.watch.evaluated.items.len);
+    try expect.equal(@as(usize, 0), r.watch.evaluated.items.len);
     try r.watch.bump("stock", &.{.{ .int = 3 }});
     try f.apply(try r.step());
     try std.testing.expect(f.memory.get(f.fact("ten")).boolean);
@@ -245,24 +246,24 @@ test "a condition watched for a thing, with its roles, wakes for that thing's ke
     defer w.deinit();
     const first = try w.add(when, 1, .{ .this = 7, .roles = &.{.{ .fact = giver, .value = .{ .ref = 41 } }} });
     _ = try w.add(when, 2, .{ .this = 8, .roles = &.{.{ .fact = giver, .value = .{ .ref = 42 } }} });
-    try std.testing.expectEqual(@as(usize, 2), (try w.step()).len);
+    try expect.equal(@as(usize, 2), (try w.step()).len);
     // the first bounty's giver dies, and another bounty is asked: each wakes its own condition
     try f.memory.setKey(alive, 41, .{ .boolean = false });
     try f.memory.setKey(asked, 7, .{ .boolean = true });
     const after = try w.step();
-    try std.testing.expectEqual(@as(usize, 1), after.len);
-    try std.testing.expectEqual(@as(u32, 1), after[0].user);
+    try expect.equal(@as(usize, 1), after.len);
+    try expect.equal(@as(u32, 1), after[0].user);
     try std.testing.expect(after[0].holds);
     try f.memory.setKey(alive, 99, .{ .boolean = true });
-    try std.testing.expectEqual(@as(usize, 0), (try w.step()).len);
+    try expect.equal(@as(usize, 0), (try w.step()).len);
     // removed, it is never evaluated, and its id is the next condition's
     try w.remove(first);
     try f.memory.setKey(asked, 7, .{ .boolean = false });
-    try std.testing.expectEqual(@as(usize, 0), (try w.step()).len);
-    try std.testing.expectEqual(first, try w.add(when, 3, .{ .this = 7, .roles = &.{.{ .fact = giver, .value = .{ .ref = 41 } }} }));
+    try expect.equal(@as(usize, 0), (try w.step()).len);
+    try expect.equal(first, try w.add(when, 3, .{ .this = 7, .roles = &.{.{ .fact = giver, .value = .{ .ref = 41 } }} }));
     const again = try w.step();
-    try std.testing.expectEqual(@as(usize, 1), again.len);
-    try std.testing.expectEqual(@as(u32, 3), again[0].user);
+    try expect.equal(@as(usize, 1), again.len);
+    try expect.equal(@as(u32, 3), again[0].user);
 }
 
 test "a builtin that moves with a clock waits in the clock's heap" {
@@ -294,10 +295,10 @@ test "a builtin that moves with a clock waits in the clock's heap" {
         evaluated += (try w.step()).len;
     }
     // nothing is evaluated until the clock comes near the number it is compared with
-    try std.testing.expectEqual(@as(usize, 0), evaluated);
+    try expect.equal(@as(usize, 0), evaluated);
     try f.memory.set(day, .{ .int = 6 });
     const due = try w.step();
-    try std.testing.expectEqual(@as(usize, 1), due.len);
+    try expect.equal(@as(usize, 1), due.len);
     try std.testing.expect(due[0].holds);
 }
 
@@ -320,10 +321,10 @@ test "what changed is read from the store's log, or from every stamp once the lo
         for (0..n) |k| try f.memory.set(noise, .{ .int = @intCast(k + 1) }); // safe: a small count
         try f.memory.set(lit, .{ .boolean = !f.memory.get(lit).boolean });
         const after = try w.step();
-        try std.testing.expectEqual(@as(usize, 1), after.len);
-        try std.testing.expectEqual(f.memory.get(lit).boolean, after[0].holds);
+        try expect.equal(@as(usize, 1), after.len);
+        try expect.equal(f.memory.get(lit).boolean, after[0].holds);
         try f.memory.set(noise, .{ .int = 0 });
-        try std.testing.expectEqual(@as(usize, 0), (try w.step()).len);
+        try expect.equal(@as(usize, 0), (try w.step()).len);
     }
 }
 
@@ -356,14 +357,14 @@ test "conditions taken out of a list one by one leave the rest filed where they 
     try f.memory.set(lit, .{ .boolean = true });
     var users: u32 = 0;
     for (try w.step()) |e| users |= @as(u32, 1) << @intCast(e.user); // safe: a few
-    try std.testing.expectEqual(@as(u32, 0b101100), users);
+    try expect.equal(@as(u32, 0b101100), users);
     try f.memory.setKey(seen, 7, .{ .boolean = true });
-    try std.testing.expectEqual(@as(usize, 3), (try w.step()).len);
+    try expect.equal(@as(usize, 3), (try w.step()).len);
     for ([_]usize{ 2, 3, 5 }) |i| try w.remove(ids[i]);
     try f.memory.set(lit, .{ .boolean = false });
     try f.memory.setKey(seen, 7, .{ .boolean = false });
-    try std.testing.expectEqual(@as(usize, 0), (try w.step()).len);
+    try expect.equal(@as(usize, 0), (try w.step()).len);
     // the ids are the next conditions', filed afresh
     _ = try w.add(when, 9, .{});
-    try std.testing.expectEqual(@as(u32, 9), (try w.step())[0].user);
+    try expect.equal(@as(u32, 9), (try w.step())[0].user);
 }

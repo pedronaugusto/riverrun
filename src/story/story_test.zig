@@ -2,6 +2,7 @@
 //! the same, a string table serves it, and damaged bytes are refused.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const facts = @import("../facts.zig");
 const format = @import("format.zig");
 const Story = @import("reader.zig").Story;
@@ -14,9 +15,9 @@ test "a built story reads back step for step" {
     var built = try testing.kitchen(gpa);
     defer built.deinit(gpa);
     const story: Story = try .init(built.graph, .{});
-    try std.testing.expectEqual(@as(u32, @intCast(built.nodes.len)), story.len(.nodes));
+    try expect.equal(@as(u32, @intCast(built.nodes.len)), story.len(.nodes));
     for (built.nodes, 0..) |given, i| {
-        try std.testing.expectEqualDeep(given, story.node(.fromRaw(@intCast(i))));
+        try expect.equalDeep(given, story.node(.fromRaw(@intCast(i))));
     }
     const kitchen = story.section(built.kitchen);
     try std.testing.expectEqualStrings("kitchen_1985", kitchen.name);
@@ -32,14 +33,14 @@ test "a choice is gated by a condition over the facts, in postfix" {
     defer built.deinit(gpa);
     const story: Story = try .init(built.graph, .{});
     const offer = story.node(built.offer).step.choices;
-    try std.testing.expectEqual(@as(u32, 3), offer.choices.len);
+    try expect.equal(@as(u32, 3), offer.choices.len);
     const play = story.choice(offer.choices.start + 1);
-    try std.testing.expectEqual(@as(u32, 3), play.cond.len);
+    try expect.equal(@as(u32, 3), play.cond.len);
     const terms = [_]format.Term{ story.term(play.cond.start), story.term(play.cond.start + 1), story.term(play.cond.start + 2) };
-    try std.testing.expectEqual(format.Term.Op.fact, terms[0].op);
-    try std.testing.expectEqual(@as(u24, built.carried.raw()), terms[0].arg);
-    try std.testing.expectEqual(@as(u8, 0), terms[1].itemIndex());
-    try std.testing.expectEqual(format.Term.Op.has, terms[2].op);
+    try expect.equal(format.Term.Op.fact, terms[0].op);
+    try expect.equal(@as(u24, built.carried.raw()), terms[0].arg);
+    try expect.equal(@as(u8, 0), terms[1].itemIndex());
+    try expect.equal(format.Term.Op.has, terms[2].op);
     try std.testing.expect(story.choice(offer.choices.start + 2).sticky);
     try std.testing.expect(!play.sticky);
 }
@@ -51,7 +52,7 @@ test "the string table serves the story, and a translation is swapped in by id" 
     const story: Story = try .init(built.graph, .{});
     const words: strings.Strings = try .init(built.strings, .{});
     try strings.check(&story, &words);
-    try std.testing.expectEqual(story.hash(), words.story());
+    try expect.equal(story.hash(), words.story());
     // A translation: the same ids, the slots moved, the speaker's name its own.
     var lines: std.ArrayList(strings.Line) = .empty;
     defer lines.deinit(gpa);
@@ -67,10 +68,10 @@ test "the string table serves the story, and a translation is swapped in by id" 
     // One that drops a line, or breaks a slot, does not serve it.
     const broken = try strings.write(gpa, &.{.{ .id = try strings.lineId("kitchen_1985.letter"), .id_text = "kitchen_1985.letter", .template = "{1:Vieste.}" }}, "pt-PT", story.hash());
     defer gpa.free(broken);
-    try std.testing.expectError(error.WrongBranches, strings.check(&story, &(try strings.Strings.init(broken, .{}))));
+    try expect.failure(error.WrongBranches, strings.check(&story, &(try strings.Strings.init(broken, .{}))));
     const dropped = try strings.write(gpa, lines.items[1..], "pt-PT", story.hash());
     defer gpa.free(dropped);
-    try std.testing.expectError(error.MissingLine, strings.check(&story, &(try strings.Strings.init(dropped, .{}))));
+    try expect.failure(error.MissingLine, strings.check(&story, &(try strings.Strings.init(dropped, .{}))));
 }
 
 test "the story's facts make a store" {
@@ -105,8 +106,8 @@ test "a condition is typed for its place, and a mistyped one is never written" {
     gpa.free(good);
     const wrong = try b.expr(&.{ .of(.fact, life.raw()), .of(.int, zero), .of(.gt, 0) });
     _ = try b.node(.{ .step = .{ .branch = .{ .cond = wrong, .then = end, .otherwise = end } } });
-    try std.testing.expectError(error.BadExpression, b.bytes(gpa));
-    try std.testing.expectError(error.ReservedScope, b.scope(facts.reserved_scope));
+    try expect.failure(error.BadExpression, b.bytes(gpa));
+    try expect.failure(error.ReservedScope, b.scope(facts.reserved_scope));
 }
 
 test "damaged bytes are refused" {
@@ -115,10 +116,10 @@ test "damaged bytes are refused" {
     defer built.deinit(gpa);
     const bytes = try gpa.dupe(u8, built.graph);
     defer gpa.free(bytes);
-    try std.testing.expectError(error.LengthMismatch, Story.init(bytes[0 .. bytes.len - 8], .{}));
-    try std.testing.expectError(error.TooShort, Story.init(bytes[0..16], .{}));
+    try expect.failure(error.LengthMismatch, Story.init(bytes[0 .. bytes.len - 8], .{}));
+    try expect.failure(error.TooShort, Story.init(bytes[0..16], .{}));
     bytes[bytes.len - 1] ^= 0xff;
-    try std.testing.expectError(error.BadHash, Story.init(bytes, .{}));
+    try expect.failure(error.BadHash, Story.init(bytes, .{}));
     bytes[bytes.len - 1] ^= 0xff;
     // A jump to a section past the table, unseen by a reader that skips the hash.
     const story: Story = try .init(bytes, .{});
@@ -129,9 +130,9 @@ test "damaged bytes are refused" {
         if (n.kind != @backingInt(format.NodeKind.jump)) continue;
         std.mem.writeInt(u32, bytes[at + @offsetOf(format.Node, "a") ..][0..4], 99, .little);
     }
-    try std.testing.expectError(error.OutOfRange, Story.init(bytes, .{ .verify_hash = false }));
+    try expect.failure(error.OutOfRange, Story.init(bytes, .{ .verify_hash = false }));
     bytes[0] = 'X';
-    try std.testing.expectError(error.BadMagic, Story.init(bytes, .{ .verify_hash = false }));
+    try expect.failure(error.BadMagic, Story.init(bytes, .{ .verify_hash = false }));
 }
 
 // Patches a built story at places the fuzzer picks, then reads it: a story
@@ -210,26 +211,26 @@ test "a story carries stamps, builtins and the blocks its packages own" {
     const when = try b.expr(&.{ .of(.builtin, since), .of(.int, try b.int(3)), .of(.gt, 0) });
     b.enter(quest, try b.node(.{ .step = .{ .branch = .{ .cond = when, .then = null, .otherwise = null } } }));
     try b.block("cairn", 1, "stages");
-    try std.testing.expectError(error.DuplicateBlock, b.block("cairn", 2, "again"));
-    try std.testing.expectError(error.BadKind, b.fact(.{ .name = "dawn", .scope = life, .kind = .boolean, .role = .clock }));
+    try expect.failure(error.DuplicateBlock, b.block("cairn", 2, "again"));
+    try expect.failure(error.BadKind, b.fact(.{ .name = "dawn", .scope = life, .kind = .boolean, .role = .clock }));
     const graph = try b.bytes(gpa);
     defer gpa.free(graph);
     const story: Story = try .init(graph, .{});
     const x = story.externFn(count);
     try std.testing.expectEqualStrings("stock", x.stamp.?.family);
-    try std.testing.expectEqual(@as(u32, 1), x.stamp.?.keys);
-    try std.testing.expectEqual(facts.Role.clock, story.fact(day).role);
+    try expect.equal(@as(u32, 1), x.stamp.?.keys);
+    try expect.equal(facts.Role.clock, story.fact(day).role);
     const call = story.builtin(since);
     try std.testing.expectEqualStrings("since", call.name);
-    try std.testing.expectEqual(@as(u32, 7), story.builtinArg(call.args.start));
+    try expect.equal(@as(u32, 7), story.builtinArg(call.args.start));
     const block = story.block("cairn").?;
-    try std.testing.expectEqual(@as(u32, 1), block.version);
+    try expect.equal(@as(u32, 1), block.version);
     try std.testing.expectEqualStrings("stages", block.bytes);
     try std.testing.expect(story.block("delta") == null);
     // a range a package's block names is checked as a condition before it is used
     try story.condition(when);
-    try std.testing.expectError(error.BadExpression, story.condition(.{ .start = when.start, .len = 2 }));
-    try std.testing.expectError(error.OutOfRange, story.condition(.{ .start = when.start, .len = 99 }));
+    try expect.failure(error.BadExpression, story.condition(.{ .start = when.start, .len = 2 }));
+    try expect.failure(error.OutOfRange, story.condition(.{ .start = when.start, .len = 99 }));
 }
 
 test "a part reads back as part of its section, and a part of a part is refused" {
@@ -249,5 +250,5 @@ test "a part reads back as part of its section, and a part of a part is refused"
     // a part's own part: a part is of a section that is no part
     const deeper = try b.section(.{ .name = "talk.ask.again", .visits = try b.visits("talk.ask.again"), .part_of = ask });
     b.enter(deeper, end);
-    try std.testing.expectError(error.BadNode, b.bytes(gpa));
+    try expect.failure(error.BadNode, b.bytes(gpa));
 }

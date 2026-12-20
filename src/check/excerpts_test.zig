@@ -3,6 +3,7 @@
 //! cast, the facts and the externs. Each reads with no diagnostic and checks with none but what is noted.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 
@@ -35,8 +36,8 @@ fn clean(files: []const []const u8, options: check.Options, warnings: []const []
         const at = trees[d.span.file].place(d.span);
         std.debug.print("{s}:{d}:{d}: {s}\n", .{ trees[d.span.file].path, at.line, at.col, d.message });
     }
-    try std.testing.expectEqual(diags.list.items.len, expected);
-    try std.testing.expectEqual(warnings.len, expected);
+    try expect.equal(diags.list.items.len, expected);
+    try expect.equal(warnings.len, expected);
 }
 
 test "5.1 1969: a line's tags and effects under it, a section's under its heading, ids at the lines' ends" {

@@ -5,6 +5,7 @@
 //! never allocate.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 
 const none = std.math.maxInt(u32);
 
@@ -139,19 +140,19 @@ test "the soonest instant comes first, and a slot moves its own entry" {
     h.set(a, 50);
     h.set(b, 20);
     h.set(c, 30);
-    try std.testing.expectEqual(@as(u32, 11), h.peek().?.cond);
+    try expect.equal(@as(u32, 11), h.peek().?.cond);
     h.set(b, 60);
-    try std.testing.expectEqual(@as(u32, 12), h.peek().?.cond);
+    try expect.equal(@as(u32, 12), h.peek().?.cond);
     h.remove(c);
-    try std.testing.expectEqual(@as(i64, 50), h.peek().?.instant);
+    try expect.equal(@as(i64, 50), h.peek().?.instant);
     h.remove(a);
     h.remove(b);
-    try std.testing.expectEqual(@as(?Top, null), h.peek());
-    try std.testing.expectEqual(@as(usize, 3), h.slots());
+    try expect.equal(@as(?Top, null), h.peek());
+    try expect.equal(@as(usize, 3), h.slots());
     // a slot released is the next condition's
     h.release(b);
-    try std.testing.expectEqual(@as(usize, 2), h.slots());
-    try std.testing.expectEqual(b, try h.slot(gpa, 13));
+    try expect.equal(@as(usize, 2), h.slots());
+    try expect.equal(b, try h.slot(gpa, 13));
     h.set(b, 5);
-    try std.testing.expectEqual(@as(u32, 13), h.peek().?.cond);
+    try expect.equal(@as(u32, 13), h.peek().?.cond);
 }

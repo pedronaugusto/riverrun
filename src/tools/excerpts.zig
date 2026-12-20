@@ -18,6 +18,7 @@
 //!   writes into it.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const river = @import("riverrun-compiler");
 const Manuscript = @import("Manuscript.zig");
 const tag = @import("tag.zig");
@@ -248,19 +249,19 @@ test "a document's story blocks are found and held to the stories" {
     defer arena.deinit();
     const a = arena.allocator();
     const in_md = try blocks(a, md);
-    try std.testing.expectEqual(@as(usize, 2), in_md.len);
-    try std.testing.expectEqual(@as(u32, 4), in_md[0].line);
-    try std.testing.expectEqual(Kind.zig, in_md[1].kind);
+    try expect.equal(@as(usize, 2), in_md.len);
+    try expect.equal(@as(u32, 4), in_md[0].line);
+    try expect.equal(Kind.zig, in_md[1].kind);
     const in_zig = try blocks(a, zig);
-    try std.testing.expectEqual(@as(usize, 1), in_zig.len);
+    try expect.equal(@as(usize, 1), in_zig.len);
     try std.testing.expectEqualStrings("  [stage]", in_zig[0].rows[1]);
     try std.testing.expect(within(in_md[0].rows, "// a story\n== a\nGo.\n-> end\n"));
     try std.testing.expect(!within(in_md[0].rows, "== a\nStay.\nGo.\n"));
     const source: Named = .{ .path = "x.zig", .text = "const x = 1;\n" };
-    try std.testing.expectEqual(@as(usize, 0), (try unshown(a, &.{ md, zig }, .{ .stories = &.{ .{ .path = "a.river", .text = "== a\nGo.\n" }, .{ .path = "q.river", .text = "== a\n  [stage]\n" } }, .sources = &.{source} })).len);
+    try expect.equal(@as(usize, 0), (try unshown(a, &.{ md, zig }, .{ .stories = &.{ .{ .path = "a.river", .text = "== a\nGo.\n" }, .{ .path = "q.river", .text = "== a\n  [stage]\n" } }, .sources = &.{source} })).len);
     const missed = try unshown(a, &.{md}, .{ .stories = &.{.{ .path = "b.river", .text = "== b\n" }} });
-    try std.testing.expectEqual(@as(usize, 2), missed.len);
-    try std.testing.expectEqual(@as(u32, 4), missed[0].line);
+    try expect.equal(@as(usize, 2), missed.len);
+    try expect.equal(@as(u32, 4), missed[0].line);
     try std.testing.expectEqualStrings("this zig block is not rows of any Zig file that builds", missed[1].why);
 }
 
@@ -280,19 +281,19 @@ test "a zig block is rows of a file that builds, a text block rows of a text kep
     const doc: Named = .{ .path = "14.md", .text = "```zig\nconst exe = b.addExecutable(.{});\n```\n\n```text\nrow  = words NL\n```\n\n" ++
         "```console\n$ riverrun check a.river\na.river:2:1-2:5: error: one\na.river:3:1-3:5: error: two\n```\n\n```text\na.river:3:1-3:5: error: two\n```\n\n```\nfree\n```\n" };
     const found = try blocks(a, doc);
-    try std.testing.expectEqual(@as(usize, 5), found.len);
-    try std.testing.expectEqual(Kind.other, found[4].kind);
+    try expect.equal(@as(usize, 5), found.len);
+    try expect.equal(Kind.other, found[4].kind);
     const shown: Shown = .{ .stories = &.{}, .runs = &runs, .sources = &.{build}, .texts = &.{grammar} };
-    try std.testing.expectEqual(@as(usize, 0), (try unshown(a, &.{doc}, shown)).len);
+    try expect.equal(@as(usize, 0), (try unshown(a, &.{doc}, shown)).len);
     var every = shown;
     every.every = true;
     const strict = try unshown(a, &.{doc}, every);
-    try std.testing.expectEqual(@as(usize, 1), strict.len);
-    try std.testing.expectEqual(@as(u32, 20), strict[0].line);
+    try expect.equal(@as(usize, 1), strict.len);
+    try expect.equal(@as(u32, 20), strict[0].line);
     // a text not kept, a zig row changed
     const drifted: Named = .{ .path = "15.md", .text = "```text\nrow = words NL\n```\n\n```zig\nconst exe = b.addExecutable(.{ .name = \"x\" });\n```\n" };
     const missed = try unshown(a, &.{drifted}, shown);
-    try std.testing.expectEqual(@as(usize, 3), missed.len);
+    try expect.equal(@as(usize, 3), missed.len);
     try std.testing.expectEqualStrings("this text block is not rows of a text kept or of what a shown run printed", missed[0].why);
     try std.testing.expectEqualStrings("this zig block is not rows of any Zig file that builds", missed[1].why);
     try std.testing.expectEqualStrings("no document shows this run", missed[2].why);
@@ -311,15 +312,15 @@ test "a run a document shows is held whole to what it printed, and a refused blo
     const doc: Named = .{ .path = "1.md", .text = "```river\n== a\nGo.\n```\n\n```console\n$ riverrun play a.river\n== a\nGo.\n-> end\n```\n\n" ++
         "```river refused\nADDA: Go.\n```\n\n```console\n$ riverrun check a.river\na.river:2:1-2:5: error: `ADDA` is not a speaker\n```\n" };
     const found = try blocks(a, doc);
-    try std.testing.expectEqual(@as(usize, 4), found.len);
-    try std.testing.expectEqual(Kind.refused, found[2].kind);
-    try std.testing.expectEqual(Kind.run, found[3].kind);
-    try std.testing.expectEqual(@as(usize, 0), (try unshown(a, &.{doc}, .{ .stories = &.{story}, .runs = &runs })).len);
+    try expect.equal(@as(usize, 4), found.len);
+    try expect.equal(Kind.refused, found[2].kind);
+    try expect.equal(Kind.run, found[3].kind);
+    try expect.equal(@as(usize, 0), (try unshown(a, &.{doc}, .{ .stories = &.{story}, .runs = &runs })).len);
     // a run shown in part, a command not run, a refused block of a story that checks: and so neither run is shown
     const wrong: Named = .{ .path = "2.md", .text = "```console\n$ riverrun play a.river\n== a\nGo.\n```\n\n```console\n$ riverrun play b.river\n```\n\n" ++
         "```river refused\n== a\nGo.\n-> end\n```\n" };
     const missed = try unshown(a, &.{wrong}, .{ .stories = &.{story}, .runs = &runs });
-    try std.testing.expectEqual(@as(usize, 5), missed.len);
+    try expect.equal(@as(usize, 5), missed.len);
     try std.testing.expectEqualStrings("the rows under this command are not all it printed, as pinned", missed[0].why);
     try std.testing.expectEqualStrings("this command is not one the test step runs and pins", missed[1].why);
     try std.testing.expectEqualStrings("this refused block is not rows of a story a shown `riverrun check` refuses", missed[2].why);
@@ -334,7 +335,7 @@ test "a run a document shows is held whole to what it printed, and a refused blo
     };
     const both: Named = .{ .path = "3.md", .text = "```river\n== a\n```\n\n```console\n$ riverrun check a.river\na.river:3:1-3:5: warning: two\n```\n\n" ++
         "```console\n$ riverrun check a.river\na.river:2:1-2:5: error: one\n```\n" };
-    try std.testing.expectEqual(@as(usize, 0), (try unshown(a, &.{both}, .{ .stories = &.{story}, .runs = &twice })).len);
+    try expect.equal(@as(usize, 0), (try unshown(a, &.{both}, .{ .stories = &.{story}, .runs = &twice })).len);
 }
 
 test "a story shown before and after `riverrun tag` is held to what tag writes" {

@@ -3,6 +3,7 @@
 //! knows none of these words; the test is where they live.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 
@@ -77,7 +78,7 @@ const Proof = struct {
         inline for (files, 0..) |name, i| {
             p.trees[i] = try syntax.parse(p.arena.allocator(), std.testing.allocator, &p.diags, i, name ++ ".river", @embedFile("../syntax/testdata/proof/" ++ name ++ ".river"));
         }
-        try std.testing.expectEqual(@as(usize, 0), p.diags.list.items.len);
+        try expect.equal(@as(usize, 0), p.diags.list.items.len);
     }
 
     fn deinit(p: *Proof) void {
@@ -134,11 +135,11 @@ test "the proof checks clean against WAKE's schema" {
     var checked = try check.run(std.testing.allocator, &p.diags, &p.trees, wake_options);
     defer checked.deinit();
     if (p.diags.list.items.len > 0) p.print();
-    try std.testing.expectEqual(@as(usize, 0), p.diags.list.items.len);
+    try expect.equal(@as(usize, 0), p.diags.list.items.len);
     // every line and choice has an id, derived in development
-    try std.testing.expectEqual(said(&p.trees), checked.lines.count());
-    try std.testing.expectEqual(@as(usize, 248), checked.lines.count());
-    try std.testing.expectEqual(@as(usize, 1), checked.entries.len);
+    try expect.equal(said(&p.trees), checked.lines.count());
+    try expect.equal(@as(usize, 248), checked.lines.count());
+    try expect.equal(@as(usize, 1), checked.entries.len);
     const kitchen = checked.section("kitchen_1985").?;
     try std.testing.expectEqualStrings("kitchen_1985", checked.sections[kitchen.raw()].name);
     try std.testing.expect(checked.speaker("A CELLIST") != null);
@@ -155,7 +156,7 @@ test "without the host's schema, the mechanics' scenes run off their ends" {
     var scenes: [3][]const u8 = undefined;
     var n: usize = 0;
     for (p.diags.list.items) |d| {
-        try std.testing.expectEqual(syntax.source.Severity.err, d.severity);
+        try expect.equal(syntax.source.Severity.err, d.severity);
         try std.testing.expect(std.mem.endsWith(u8, d.message, "can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere"));
         const scene = d.message[0 .. std.mem.findScalarPos(u8, d.message, "the scene `".len, '`').? + 1];
         if (n > 0 and std.mem.eql(u8, scenes[n - 1], scene)) continue;
@@ -163,7 +164,7 @@ test "without the host's schema, the mechanics' scenes run off their ends" {
         scenes[n] = scene;
         n += 1;
     }
-    try std.testing.expectEqual(@as(usize, 3), n);
+    try expect.equal(@as(usize, 3), n);
     try std.testing.expectEqualStrings("the scene `hide_1969`", scenes[0]);
     try std.testing.expectEqualStrings("the scene `day_1998`", scenes[1]);
     try std.testing.expectEqualStrings("the scene `wake`", scenes[2]);
@@ -176,6 +177,6 @@ test "a release refuses the proof, which has no written ids yet" {
     options.mode = .release;
     var checked = try check.run(std.testing.allocator, &p.diags, &p.trees, options);
     defer checked.deinit();
-    try std.testing.expectEqual(said(&p.trees), p.diags.errors());
+    try expect.equal(said(&p.trees), p.diags.errors());
     for (p.diags.list.items) |d| try std.testing.expectEqualStrings("a release needs an id on every line and choice, `^…` at the end of its row: `riverrun tag` writes them", d.message);
 }

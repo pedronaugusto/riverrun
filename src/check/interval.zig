@@ -14,6 +14,7 @@
 //! bits. So a sum that would leave an int's 64 bits is seen, not wrapped.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const Checker = @import("Checker.zig");
 
@@ -86,10 +87,10 @@ test "a sum's least and most come from its sides', past an int's bounds where th
     const max = std.math.maxInt(i64);
     const a: Interval = .{ .least = -5, .most = 10 };
     const b: Interval = .{ .least = 0, .most = 3 };
-    try std.testing.expectEqual(Interval{ .least = -5, .most = 13 }, a.sum(b));
-    try std.testing.expectEqual(Interval{ .least = -8, .most = 10 }, a.difference(b));
+    try expect.equal(Interval{ .least = -5, .most = 13 }, a.sum(b));
+    try expect.equal(Interval{ .least = -8, .most = 10 }, a.difference(b));
     try std.testing.expect(!Interval.int.sum(.one(1)).past());
     try std.testing.expect(Interval.one(max).sum(.one(1)).past());
     try std.testing.expect(Interval.int.difference(.int).only() == null);
-    try std.testing.expectEqual(@as(?i64, 7), Interval.one(7).only());
+    try expect.equal(@as(?i64, 7), Interval.one(7).only());
 }

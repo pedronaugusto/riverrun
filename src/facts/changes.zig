@@ -12,6 +12,7 @@
 //! conditions that read a fact that changed this way.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const value = @import("value.zig");
 const FactId = value.FactId;
 
@@ -124,12 +125,12 @@ test "a watcher is told only of the facts it reads, once each" {
     changes.mark(.fromRaw(1));
     var out: [2]FactId = undefined;
     const changed = try quest.take(&changes, &out);
-    try std.testing.expectEqual(@as(usize, 1), changed.len);
-    try std.testing.expectEqual(@as(u16, 5), changed[0].raw());
-    try std.testing.expectEqual(@as(usize, 0), (try quest.take(&changes, &out)).len);
-    try std.testing.expectEqual(@as(usize, 1), (try other.take(&changes, &out)).len);
+    try expect.equal(@as(usize, 1), changed.len);
+    try expect.equal(@as(u16, 5), changed[0].raw());
+    try expect.equal(@as(usize, 0), (try quest.take(&changes, &out)).len);
+    try expect.equal(@as(usize, 1), (try other.take(&changes, &out)).len);
     var small: [1]FactId = undefined;
-    try std.testing.expectError(error.BufferTooSmall, quest.take(&changes, &small));
+    try expect.failure(error.BufferTooSmall, quest.take(&changes, &small));
 }
 
 test "the log gives the marks since a stamp, with their keys, while it holds them" {
@@ -140,10 +141,10 @@ test "the log gives the marks since a stamp, with their keys, while it holds the
     changes.mark(.fromRaw(3));
     changes.markKey(.fromRaw(4), 41);
     var marks = changes.marksSince(from).?;
-    try std.testing.expectEqual(@as(u16, 3), marks.next().?.fact.raw());
-    try std.testing.expectEqual(@as(?value.Key, 41), marks.next().?.key);
-    try std.testing.expectEqual(@as(?Mark, null), marks.next());
+    try expect.equal(@as(u16, 3), marks.next().?.fact.raw());
+    try expect.equal(@as(?value.Key, 41), marks.next().?.key);
+    try expect.equal(@as(?Mark, null), marks.next());
     // too far behind, the reader asks the stamps
     for (0..log_size) |_| changes.mark(.fromRaw(1));
-    try std.testing.expectEqual(@as(?Changes.Marks, null), changes.marksSince(from));
+    try expect.equal(@as(?Changes.Marks, null), changes.marksSince(from));
 }

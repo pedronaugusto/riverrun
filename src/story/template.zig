@@ -16,6 +16,7 @@
 //! literal outside a slot's branches.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const format = @import("format.zig");
 
 /// How deep branches nest within branches.
@@ -227,11 +228,11 @@ test "a template holds values and branches, and checks against its slots" {
     const shapes = [_]Shape{ .{ .kind = .value, .arity = 0 }, .{ .kind = .choose, .arity = 2 } };
     const t = "Frank died at {0}. {1:You came all this way.|You came.} \\{sic\\}";
     try validate(t, &shapes);
-    try std.testing.expectError(error.WrongBranches, validate("{1:a|b|c}", &shapes));
-    try std.testing.expectError(error.SlotMisused, validate("{0:a|b}", &shapes));
-    try std.testing.expectError(error.SlotOutOfRange, validate("{2}", &shapes));
-    try std.testing.expectError(error.BadTemplate, validate("{1:a|b", null));
-    try std.testing.expectError(error.BadTemplate, validate("a}", null));
+    try expect.failure(error.WrongBranches, validate("{1:a|b|c}", &shapes));
+    try expect.failure(error.SlotMisused, validate("{0:a|b}", &shapes));
+    try expect.failure(error.SlotOutOfRange, validate("{2}", &shapes));
+    try expect.failure(error.BadTemplate, validate("{1:a|b", null));
+    try expect.failure(error.BadTemplate, validate("a}", null));
     const Resolver = struct {
         pub fn value(_: @This(), slot: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
             try w.print("<{d}>", .{slot});
@@ -254,10 +255,10 @@ test "a plural's branches are labelled by category, and a missing one falls back
     // Polish: one, few, many, other
     const t = "{0?one:wilk|few:wilki|many:wilków|other:wilka}";
     try validate(t, &shapes);
-    try std.testing.expectError(error.BadCategory, validate("{0?one:wilk|few:wilki}", &shapes));
-    try std.testing.expectError(error.BadCategory, validate("{0?one:a|one:b|other:c}", &shapes));
-    try std.testing.expectError(error.BadCategory, validate("{0?feminine:a|other:b}", &shapes));
-    try std.testing.expectError(error.BadCategory, validate("{0:a|b}", &shapes));
+    try expect.failure(error.BadCategory, validate("{0?one:wilk|few:wilki}", &shapes));
+    try expect.failure(error.BadCategory, validate("{0?one:a|one:b|other:c}", &shapes));
+    try expect.failure(error.BadCategory, validate("{0?feminine:a|other:b}", &shapes));
+    try expect.failure(error.BadCategory, validate("{0:a|b}", &shapes));
     const Resolver = struct {
         cat: []const u8,
         pub fn value(_: @This(), _: u8, _: *std.Io.Writer) std.Io.Writer.Error!void {}

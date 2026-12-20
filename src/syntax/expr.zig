@@ -19,6 +19,7 @@
 //! package) recurses further, however long a row is.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const ast = @import("ast.zig");
 const source = @import("source.zig");
 
@@ -240,12 +241,12 @@ test "conditions bind as they read: not, then has and =, then and, then or" {
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
     const e = r.expr.?;
-    try std.testing.expectEqual(ast.Expr.Op.@"or", e.kind.binary.op);
+    try expect.equal(ast.Expr.Op.@"or", e.kind.binary.op);
     const left = e.kind.binary.lhs;
-    try std.testing.expectEqual(ast.Expr.Op.@"and", left.kind.binary.op);
+    try expect.equal(ast.Expr.Op.@"and", left.kind.binary.op);
     try std.testing.expect(left.kind.binary.lhs.kind == .not);
     try std.testing.expectEqualStrings("lived", left.kind.binary.lhs.kind.not.kind.call.name.text);
-    try std.testing.expectEqual(ast.Expr.Op.has, left.kind.binary.rhs.kind.binary.op);
+    try expect.equal(ast.Expr.Op.has, left.kind.binary.rhs.kind.binary.op);
 }
 
 test "a broken expression is reported where it breaks" {
@@ -253,7 +254,7 @@ test "a broken expression is reported where it breaks" {
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
     try std.testing.expect(r.expr == null);
-    try std.testing.expectEqual(@as(usize, 1), r.diags.errors());
+    try expect.equal(@as(usize, 1), r.diags.errors());
 }
 
 test "ints are ordered, and an expression is placed where it is written" {
@@ -261,12 +262,12 @@ test "ints are ordered, and an expression is placed where it is written" {
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
     const e = r.expr.?;
-    try std.testing.expectEqual(ast.Expr.Op.@"and", e.kind.binary.op);
-    try std.testing.expectEqual(ast.Expr.Op.ge, e.kind.binary.lhs.kind.binary.op);
-    try std.testing.expectEqual(ast.Expr.Op.lt, e.kind.binary.rhs.kind.binary.op);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 0, .end = 35 }, e.span);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 27, .end = 35 }, e.kind.binary.rhs.span);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 0, .end = 5 }, e.kind.binary.lhs.kind.binary.lhs.kind.call.name.span);
+    try expect.equal(ast.Expr.Op.@"and", e.kind.binary.op);
+    try expect.equal(ast.Expr.Op.ge, e.kind.binary.lhs.kind.binary.op);
+    try expect.equal(ast.Expr.Op.lt, e.kind.binary.rhs.kind.binary.op);
+    try expect.equal(source.Span{ .file = 0, .start = 0, .end = 35 }, e.span);
+    try expect.equal(source.Span{ .file = 0, .start = 27, .end = 35 }, e.kind.binary.rhs.span);
+    try expect.equal(source.Span{ .file = 0, .start = 0, .end = 5 }, e.kind.binary.lhs.kind.binary.lhs.kind.call.name.span);
 }
 
 test "a name may be qualified by its module" {
@@ -281,7 +282,7 @@ test "hasnt is not has followed by nt" {
     var r = try testParse("kept hasnt ruth");
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
-    try std.testing.expectEqual(ast.Expr.Op.hasnt, r.expr.?.kind.binary.op);
+    try expect.equal(ast.Expr.Op.hasnt, r.expr.?.kind.binary.op);
 }
 
 test "a sum binds tighter than a comparison and runs left to right; parentheses group" {
@@ -289,18 +290,18 @@ test "a sum binds tighter than a comparison and runs left to right; parentheses 
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
     const ge = r.expr.?.kind.binary.lhs;
-    try std.testing.expectEqual(ast.Expr.Op.ge, ge.kind.binary.op);
+    try expect.equal(ast.Expr.Op.ge, ge.kind.binary.op);
     // (a - b) + c
     const left = ge.kind.binary.lhs;
-    try std.testing.expectEqual(ast.Expr.Op.add, left.kind.binary.op);
-    try std.testing.expectEqual(ast.Expr.Op.sub, left.kind.binary.lhs.kind.binary.op);
+    try expect.equal(ast.Expr.Op.add, left.kind.binary.op);
+    try expect.equal(ast.Expr.Op.sub, left.kind.binary.lhs.kind.binary.op);
     try std.testing.expectEqualStrings("c", left.kind.binary.rhs.kind.name);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 0, .end = 9 }, left.span);
+    try expect.equal(source.Span{ .file = 0, .start = 0, .end = 9 }, left.span);
     // d - (e + f)
     const right = ge.kind.binary.rhs;
-    try std.testing.expectEqual(ast.Expr.Op.sub, right.kind.binary.op);
-    try std.testing.expectEqual(ast.Expr.Op.add, right.kind.binary.rhs.kind.binary.op);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 13, .end = 24 }, right.span);
+    try expect.equal(ast.Expr.Op.sub, right.kind.binary.op);
+    try expect.equal(ast.Expr.Op.add, right.kind.binary.rhs.kind.binary.op);
+    try expect.equal(source.Span{ .file = 0, .start = 13, .end = 24 }, right.span);
 }
 
 test "a number may be negative, and a minus stands between two values" {
@@ -308,9 +309,9 @@ test "a number may be negative, and a minus stands between two values" {
     defer r.arena.deinit();
     defer r.diags.deinit(std.testing.allocator);
     const eq = r.expr.?.kind.binary;
-    try std.testing.expectEqual(ast.Expr.Op.sub, eq.lhs.kind.binary.op);
-    try std.testing.expectEqual(@as(i64, 3), eq.lhs.kind.binary.rhs.kind.int);
-    try std.testing.expectEqual(@as(i64, -2), eq.rhs.kind.binary.lhs.kind.int);
+    try expect.equal(ast.Expr.Op.sub, eq.lhs.kind.binary.op);
+    try expect.equal(@as(i64, 3), eq.lhs.kind.binary.rhs.kind.int);
+    try expect.equal(@as(i64, -2), eq.rhs.kind.binary.lhs.kind.int);
     var neg = try testParse("-a > 0");
     defer neg.arena.deinit();
     defer neg.diags.deinit(std.testing.allocator);
@@ -325,7 +326,7 @@ test "`*`, `/` and `%` are refused where they stand, naming the game as what com
         defer r.diags.deinit(std.testing.allocator);
         try std.testing.expect(r.expr == null);
         const d = r.diags.list.items[0];
-        try std.testing.expectEqual(source.Span{ .file = 0, .start = at, .end = at + 1 }, d.span);
+        try expect.equal(source.Span{ .file = 0, .start = at, .end = at + 1 }, d.span);
         try std.testing.expect(std.mem.startsWith(u8, d.message, starts));
         try std.testing.expect(std.mem.find(u8, d.message, "asks the game by name") != null);
     }
@@ -345,7 +346,7 @@ test "a chain of `+`, `and` or `or` is as long as the nesting allows, and one pa
         defer r.diags.deinit(std.testing.allocator);
         try std.testing.expect(r.expr == null);
         const d = r.diags.list.items[0];
-        try std.testing.expectEqual(source.Span{ .file = 0, .start = 0, .end = @intCast(text.items.len) }, d.span);
+        try expect.equal(source.Span{ .file = 0, .start = 0, .end = @intCast(text.items.len) }, d.span);
         try std.testing.expect(std.mem.startsWith(u8, d.message, "this chain is longer than an expression holds"));
         // as many links as a chain holds read
         var short = try testParse(text.items[0 .. max_depth * (link.len + 1) + 1]);

@@ -10,6 +10,7 @@
 //!   ticking clock wakes one that reads it once in a sum exactly then.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const shakedown = @import("shakedown");
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
@@ -74,10 +75,10 @@ test "a sum past what an int holds is a named error, never a wrap" {
     defer t.deinit();
     try t.memory.set(t.fact("big"), .{ .int = max });
     try t.session.start(.fromRaw(0), t.section("a"));
-    try std.testing.expectError(error.Overflow, t.session.next(.fromRaw(0)));
+    try expect.failure(error.Overflow, t.session.next(.fromRaw(0)));
     try t.memory.set(t.fact("small"), .{ .int = min });
     try t.session.start(.fromRaw(0), t.section("b"));
-    try std.testing.expectError(error.Overflow, t.session.next(.fromRaw(0)));
+    try expect.failure(error.Overflow, t.session.next(.fromRaw(0)));
 }
 
 test "a bounded int changed by a sum stops at its nearer end" {
@@ -152,33 +153,33 @@ test "a clock compared with a sum waits where it next flips, and waits anew when
     , &.{ "late", "early", "exact", "both" });
     defer w.deinit();
     try w.set("arrived", 5);
-    try std.testing.expectEqual(@as(u32, 0b1111), try w.step());
+    try expect.equal(@as(u32, 0b1111), try w.step());
     // `early` flips at 5, `exact` at 6 and 7, `late` at 8; `both` reads two clocks and wakes at every move
     const want = [_]u32{ 0, 0b1000, 0b1000, 0b1000, 0b1000, 0b1010, 0b1100, 0b1100, 0b1001, 0b1000 };
     for (want, 0..) |bits, hour| {
         if (hour == 0) continue;
         try w.set("hour", @intCast(hour));
-        try std.testing.expectEqual(bits, try w.step());
+        try expect.equal(bits, try w.step());
     }
     try std.testing.expect(try w.watch.holds(.fromRaw(0)));
     // `arrived` moves on: everything that reads it wakes, and waits for the new instants
     try w.set("arrived", 10);
-    try std.testing.expectEqual(@as(u32, 0b0111), try w.step());
+    try expect.equal(@as(u32, 0b0111), try w.step());
     try std.testing.expect(!(try w.watch.holds(.fromRaw(0))));
     for (10..14) |hour| {
         try w.set("hour", @intCast(hour));
         const bits = try w.step();
-        try std.testing.expectEqual(hour == 10 or hour == 11 or hour == 12 or hour == 13, bits & 0b1000 != 0);
-        try std.testing.expectEqual(hour == 10, bits & 0b0010 != 0);
-        try std.testing.expectEqual(hour == 11 or hour == 12, bits & 0b0100 != 0);
-        try std.testing.expectEqual(hour == 13, bits & 0b0001 != 0);
+        try expect.equal(hour == 10 or hour == 11 or hour == 12 or hour == 13, bits & 0b1000 != 0);
+        try expect.equal(hour == 10, bits & 0b0010 != 0);
+        try expect.equal(hour == 11 or hour == 12, bits & 0b0100 != 0);
+        try expect.equal(hour == 13, bits & 0b0001 != 0);
     }
     // the other clock moves: only what reads it wakes
     try w.set("day", 1);
-    try std.testing.expectEqual(@as(u32, 0b1000), try w.step());
+    try expect.equal(@as(u32, 0b1000), try w.step());
     // a clock moved back, a moment restored, wakes every comparison with it
     try w.set("hour", 2);
-    try std.testing.expectEqual(@as(u32, 0b1111), try w.step());
+    try expect.equal(@as(u32, 0b1111), try w.step());
 }
 
 // ---------------------------------------------------------------- the evaluator against plain arithmetic

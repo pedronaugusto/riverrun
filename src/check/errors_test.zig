@@ -2,6 +2,7 @@
 //! shows it, with the message and the place it is reported.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 
@@ -95,7 +96,7 @@ test "narration that reads like a line is a warning naming a line's form; narrat
     try o.has(.warning, 8, 1, "`Ada (quietly):` " ++ form ++ "`ADA: …`");
     try o.has(.warning, 9, 1, "`A courier:` " ++ form ++ "`A COURIER: …`");
     try o.has(.warning, 10, 1, "`ada lane:` " ++ form ++ "`ADA: …`");
-    try std.testing.expectEqual(@as(usize, 6), o.diags.list.items.len);
+    try expect.equal(@as(usize, 6), o.diags.list.items.len);
 }
 
 test "a line that can say nothing and carries effects is a warning: such a line is not delivered" {
@@ -119,7 +120,7 @@ test "a line that can say nothing and carries effects is a warning: such a line 
     const why = "this line can say nothing (a `once` used up, or words chosen with none), and a line with nothing to say is not delivered: the effects under it are applied only when it says something";
     try o.has(.warning, 5, 1, why);
     try o.has(.warning, 7, 1, why);
-    try std.testing.expectEqual(@as(usize, 2), o.diags.list.items.len);
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
 }
 
 test "a narration row that begins with a value is a line that says it first; braces holding a condition still gate the row" {
@@ -140,7 +141,7 @@ test "a narration row that begins with a value is a line that says it first; bra
     defer o.deinit();
     // a sum at a row's start is a condition, as written: a line says a sum after its first words
     try o.only(.err, 11, 3, "a condition is true or false; this is a number");
-    try std.testing.expectEqual(@as(u32, 2), o.checked.?.value_first.count());
+    try expect.equal(@as(u32, 2), o.checked.?.value_first.count());
 }
 
 test "a section the game runs into a running flow goes back with `<-`, as from a call" {
@@ -256,7 +257,7 @@ test "a query is asked and an action is run" {
     try o.has(.err, 5, 3, "`rest_in` is an action: it runs as an effect, `[rest_in(…)]`, and gives no value");
     try o.has(.err, 6, 2, "`lived` is a query: it answers in a condition, and an effect runs an action");
     try o.has(.err, 7, 9, "`gone` is not one of stay, go");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "a section nothing reaches from the entries is refused" {
@@ -280,9 +281,9 @@ test "a registered kind's section is an entry by its kind, the host's entries na
         \\= asked
     , .{ .entries = &.{"a"}, .kinds = &.{quest_kind} });
     defer o.deinit();
-    try std.testing.expectEqual(@as(usize, 0), o.diags.list.items.len);
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
     const entries = o.checked.?.entries;
-    try std.testing.expectEqual(@as(usize, 2), entries.len);
+    try expect.equal(@as(usize, 2), entries.len);
     try std.testing.expectEqualStrings("pelts", o.checked.?.sections[entries[1].raw()].name);
     // named among the entries too, it is one entry still
     var named = try checkOne(
@@ -292,7 +293,7 @@ test "a registered kind's section is an entry by its kind, the host's entries na
         \\= asked
     , .{ .entries = &.{ "a", "pelts" }, .kinds = &.{quest_kind} });
     defer named.deinit();
-    try std.testing.expectEqual(@as(usize, 2), named.checked.?.entries.len);
+    try expect.equal(@as(usize, 2), named.checked.?.entries.len);
 }
 
 test "with no entries, a loop nothing leads into is still unreached" {
@@ -341,7 +342,7 @@ test "a way that runs off is placed at its last row, one error to a way, naming 
     defer o.deinit();
     const off = "the part `p` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere";
     try o.has(.err, 11, 5, off);
-    try std.testing.expectEqual(@as(usize, 1), o.diags.list.items.len);
+    try expect.equal(@as(usize, 1), o.diags.list.items.len);
 }
 
 test "the flow goes past a choice point once every choice there is used up or closed, as the runtime does" {
@@ -357,7 +358,7 @@ test "the flow goes past a choice point once every choice there is used up or cl
         \\-> end
     , .{});
     defer o.deinit();
-    try std.testing.expectEqual(@as(usize, 0), o.diags.list.items.len);
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
     var off = try checkOne(
         \\== a
         \\- (ask)
@@ -386,7 +387,7 @@ test "the flow goes past a choice point once every choice there is used up or cl
         \\-> end
     , .{});
     defer closed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), closed.diags.list.items.len);
+    try expect.equal(@as(usize, 0), closed.diags.list.items.len);
     // a sticky choice always open keeps the flow at its point; a choice that ends cannot be used up
     var kept = try checkOne(
         \\== a
@@ -406,7 +407,7 @@ test "the flow goes past a choice point once every choice there is used up or cl
     defer kept.deinit();
     try kept.has(.warning, 7, 1, "nothing reaches this: the story always goes elsewhere before it");
     try kept.has(.warning, 13, 1, "nothing reaches this: the story always goes elsewhere before it");
-    try std.testing.expectEqual(@as(usize, 2), kept.diags.list.items.len);
+    try expect.equal(@as(usize, 2), kept.diags.list.items.len);
     // a choice that only leads on to a place that never comes back is not used up there
     var on = try checkOne(
         \\== a
@@ -422,7 +423,7 @@ test "the flow goes past a choice point once every choice there is used up or cl
         \\-> end
     , .{});
     defer on.deinit();
-    try std.testing.expectEqual(@as(usize, 0), on.diags.list.items.len);
+    try expect.equal(@as(usize, 0), on.diags.list.items.len);
 }
 
 test "a gather or a condition with a choice on its row checks: a gather's choice is the first of the point the choices after it go on" {
@@ -501,7 +502,7 @@ test "a tag is one the host knows, where it may stand, with values of its type" 
     try o.has(.err, 11, 7, "`at` takes a number: `soon` is not one");
     try o.has(.err, 13, 4, "`pause` is not a tag the game knows");
     try o.has(.err, 15, 4, "`at` is not a tag of a section");
-    try std.testing.expectEqual(@as(usize, 4), o.diags.list.items.len);
+    try expect.equal(@as(usize, 4), o.diags.list.items.len);
 }
 
 test "a key stands once where it is, all its values in its one bracket" {
@@ -526,7 +527,7 @@ test "a key stands once where it is, all its values in its one bracket" {
     try o.has(.err, 5, 4, "`forks` is already given here, at a.river:4:11: write all its values in that one bracket");
     try o.has(.err, 7, 18, "`heard` is already given here, at a.river:7:4: write all its values in that one bracket");
     try o.has(.err, 7, 31, "`how` is already given here, at a.river:6:5: write all its values in that one bracket");
-    try std.testing.expectEqual(@as(usize, 4), o.diags.list.items.len);
+    try expect.equal(@as(usize, 4), o.diags.list.items.len);
 }
 
 test "a line or a choice wider than the host allows is refused, on its own row" {
@@ -546,12 +547,12 @@ test "a line or a choice wider than the host allows is refused, on its own row" 
     defer o.deinit();
     try o.has(.err, 7, 1, "the line is 66 columns wide, past the game's 40");
     try o.has(.err, 9, 1, "the choice is 47 columns wide, past the game's 20");
-    try std.testing.expectEqual(@as(usize, 2), o.diags.list.items.len);
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
     // each on its own row, to its words' end, never over what stands under it
     for (o.diags.list.items, [_]u32{ 7, 9 }, [_]u32{ 63, 50 }) |d, row, end| {
         const at = o.files[0].place(.{ .file = 0, .start = d.span.end, .end = d.span.end });
-        try std.testing.expectEqual(row, at.line);
-        try std.testing.expectEqual(end, at.col);
+        try expect.equal(row, at.line);
+        try expect.equal(end, at.col);
     }
 }
 
@@ -591,9 +592,9 @@ test "a line id is used once, and a release needs one on every line and choice, 
     const missing = "a release needs an id on every line and choice, `^…` at the end of its row: `riverrun tag` writes them";
     try o.has(.err, 6, 1, missing);
     try o.has(.err, 10, 1, missing);
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
     // each on its own row, to its words' end, never over what stands under it
-    for (o.diags.list.items[1..], [_]u32{ 6, 8 }) |d, end| try std.testing.expectEqual(end, o.files[0].place(.{ .file = 0, .start = d.span.end, .end = d.span.end }).col);
+    for (o.diags.list.items[1..], [_]u32{ 6, 8 }) |d, end| try expect.equal(end, o.files[0].place(.{ .file = 0, .start = d.span.end, .end = d.span.end }).col);
 }
 
 test "a choice that can never be offered is a warning" {
@@ -619,7 +620,7 @@ test "a choice that can never be offered is a warning" {
     try o.has(.warning, 8, 5, "this choice can never be offered: its condition can never hold");
     try o.has(.warning, 10, 5, "this choice can never be offered: its condition can never hold");
     try o.has(.warning, 12, 5, "this choice can never be offered: its condition can never hold");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "seen reads a visit count, which a condition takes as true once above zero" {
@@ -640,7 +641,7 @@ test "seen reads a visit count, which a condition takes as true once above zero"
     const c = o.checked.?;
     var read: usize = 0;
     for (c.visits) |v| read += @intFromBool(v.read);
-    try std.testing.expectEqual(@as(usize, 2), read);
+    try expect.equal(@as(usize, 2), read);
 }
 
 test "`<-` with nothing to go back to is a warning" {
@@ -707,7 +708,7 @@ test "an action with an outcome keeps it in a fact, and is never asked" {
     try o.has(.err, 8, 11, "`persuade`'s outcome is one of yes, no, and the fact keeping it is a number");
     try o.has(.err, 9, 2, "`persuade` has an outcome, which a fact keeps: `[fact = persuade(…)]`");
     try o.has(.err, 10, 3, "`persuade` is an action with an outcome: it runs as an effect whose outcome a fact keeps, `[fact = persuade(…)]`");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "a stamp is keyed by the query's own parameters" {
@@ -763,7 +764,7 @@ test "an else block ends a scene when both branches do" {
         \\  -> end
     , .{});
     defer o.deinit();
-    try std.testing.expectEqual(@as(usize, 0), o.diags.list.items.len);
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
 }
 
 test "another module's names are reached qualified" {
@@ -786,7 +787,7 @@ test "another module's names are reached qualified" {
         \\{ met } -> end
         \\-> harbour.letter
     );
-    try std.testing.expectEqual(@as(usize, 0), o.diags.list.items.len);
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
     o.checked = try check.run(std.testing.allocator, &o.diags, files, .{});
     try o.only(.err, 3, 3, "nothing is called `met`: no fact or constant");
 }
@@ -813,7 +814,7 @@ test "an int changes by an int; a set by one of its items" {
     try o.has(.err, 11, 12, "`+=` changes the int `points` by an int: this is text");
     try o.has(.err, 12, 10, "`+=` changes the set `kept` by an item: ruth, dad");
     try o.has(.err, 13, 2, "`+=` changes a set or an int; `met` is true or false");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "a sum adds ints, never always overflows, and never sets a bounded fact past its bounds; what cannot meet never holds" {
@@ -851,8 +852,8 @@ test "a sum adds ints, never always overflows, and never sets a bounded fact pas
     try o.has(.err, 15, 20, "`+` takes ints: this is true or false");
     try o.has(.warning, 17, 5, "this choice can never be offered: its condition can never hold");
     try o.has(.warning, 21, 5, "this choice can never be offered: its condition can never hold");
-    try std.testing.expectEqual(@as(usize, 7), o.diags.errors());
-    try std.testing.expectEqual(@as(usize, 9), o.diags.list.items.len);
+    try expect.equal(@as(usize, 7), o.diags.errors());
+    try expect.equal(@as(usize, 9), o.diags.list.items.len);
 }
 
 test "a thing is said through a query, never as itself" {
@@ -897,7 +898,7 @@ test "a registered kind adds its tags and builtins to its own sections, and nowh
     try o.has(.err, 9, 27, "`gone` is not a part of `pelts`");
     try o.has(.err, 9, 59, "`life` is one of stay, go, where an int fact is wanted");
     try o.has(.err, 12, 3, "nothing is called `since`: no query or action");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.errors());
+    try expect.equal(@as(usize, 3), o.diags.errors());
 }
 
 test "a package's pass reports inside the check, where the story is written" {
@@ -971,7 +972,7 @@ test "a registered kind's sections declare facts, named and typed beside the sto
     defer o.deinit();
     try o.has(.err, 8, 4, "`weekday` is declared twice: first at a.river:3:3, then by the calendar `school`");
     try o.has(.err, 11, 10, "`noon` is not one of morning, evening");
-    try std.testing.expectEqual(@as(usize, 2), o.diags.errors());
+    try expect.equal(@as(usize, 2), o.diags.errors());
     const slot = o.checked.?.facts[o.checked.?.fact("slot").?.raw()];
     try std.testing.expectEqualStrings("time", slot.scope.?);
     try std.testing.expect(slot.game);
@@ -1016,7 +1017,7 @@ test "a section's own facts are named within it, and its roles never set by the 
     try o.has(.err, 3, 3, "`(role)` is a thing a section is given: declare `lost` in the section's own `facts:`");
     try o.has(.err, 8, 3, "`met` in `stranger` would hide `met`, declared at a.river:2:3, inside it: name one otherwise");
     try o.has(.err, 13, 2, "`stranger.who` is a role, given when its section starts: the story reads it and never sets it");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.errors());
+    try expect.equal(@as(usize, 3), o.diags.errors());
     const asked = o.checked.?.facts[o.checked.?.fact("stranger.asked").?.raw()];
     try std.testing.expectEqualStrings("player", asked.scope.?);
     try std.testing.expect(o.checked.?.facts[o.checked.?.fact("stranger.who").?.raw()].role);
@@ -1053,7 +1054,7 @@ test "a section kept per thing reads and writes its own for the one it is evalua
     defer o.deinit();
     try o.has(.err, 8, 3, "`kills` is in `bounty`, which keeps it per bounty: it takes no key of its own");
     try o.has(.err, 13, 3, "`bounty.asked` is kept per bounty: read it for one, `bounty.asked(…)`");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.errors());
+    try expect.equal(@as(usize, 3), o.diags.errors());
     const c = o.checked.?;
     const asked = c.facts[c.fact("bounty.asked").?.raw()];
     try std.testing.expectEqualStrings("bounty", c.kinds[asked.key.?.ref.raw()]);
@@ -1102,7 +1103,7 @@ test "a package judges its own tags' values, and says what is wrong where the va
     try o.has(.err, 4, 17, "`akked` is not a stage of `pelts`");
     try o.has(.err, 6, 4, "`after` takes at least one value");
     try o.has(.err, 8, 10, "`done` comes after itself");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.errors());
+    try expect.equal(@as(usize, 3), o.diags.errors());
 }
 
 test "rules: each a condition and its effects, reached by nothing, their queries stamped" {
@@ -1169,7 +1170,7 @@ test "a moment is seen only by rules and quests, and happened asks of moments al
     try o.has(.err, 7, 3, "`pulled` is a moment, over once rules and quests have seen it: `a` would never see it");
     try o.has(.err, 10, 47, "`hour` is not a moment: `happened` asks of a fact declared `(moment)`");
     try o.has(.err, 5, 3, "`tick` is a clock or a moment: a clock lasts, and a moment is over at once");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "a fact kept per thing is read and written for one key of its kind" {
@@ -1212,7 +1213,7 @@ test "a bounded int is set within its bounds, and a clock has none" {
     try o.has(.err, 5, 3, "`day` is a clock, which only moves on: it has no bounds");
     try o.has(.err, 7, 10, "120 is past `honor`'s bounds, -100 to 100");
     try o.has(.err, 8, 10, "300 is past `honor`'s bounds, -100 to 100");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "words chosen by a plural or a gender: known labels, none twice, other among them" {
@@ -1285,7 +1286,7 @@ test "a name is a tag or an action, never both, and the wrong form is refused na
     try o.has(.err, 3, 3, "`cutscene` is an action and a tag the game knows: a name is one or the other");
     try o.has(.err, 5, 2, "`picture` is a tag, not an action: write `[picture …]`, without parentheses");
     try o.has(.err, 7, 4, "`show` is an action, not a tag: run it with `[show(…)]`");
-    try std.testing.expectEqual(@as(usize, 3), o.diags.list.items.len);
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
 }
 
 test "an action named as a tag is refused with no schema too" {
@@ -1320,5 +1321,5 @@ test "a delivery is a tag of the key the host names, typed by its schema, and re
     defer none.deinit();
     try none.has(.err, 4, 7, "`(laughing)` is a delivery, and this game takes none: its vocabulary names no key for one (`Options.delivery`)");
     try none.has(.err, 5, 7, "`(laughin)` is a delivery, and this game takes none: its vocabulary names no key for one (`Options.delivery`)");
-    try std.testing.expectEqual(@as(usize, 2), none.diags.list.items.len);
+    try expect.equal(@as(usize, 2), none.diags.list.items.len);
 }

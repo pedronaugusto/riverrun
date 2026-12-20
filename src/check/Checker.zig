@@ -5,6 +5,7 @@
 //! them, and a package's judges and passes are given it too.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const sym = @import("symbols.zig");
 
@@ -404,7 +405,7 @@ test "a key is found where it may stand" {
         .{ .name = "at", .on = .{ .line = true }, .value = .number },
         .{ .name = "at", .on = .{ .choice = true }, .value = .word, .count = .many },
     } };
-    try std.testing.expectEqual(Schema.Value.word, std.meta.activeTag(s.find("at", .choice).found.value));
+    try expect.equal(Schema.Value.word, std.meta.activeTag(s.find("at", .choice).found.value));
     try std.testing.expect(s.find("at", .section) == .elsewhere);
     try std.testing.expect(s.find("heard", .line) == .unknown);
 }

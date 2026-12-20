@@ -2,6 +2,7 @@
 //! printed back as it is written.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = struct {
     const parse = @import("parse.zig").parseFile;
     const print = @import("print.zig").print;
@@ -30,6 +31,6 @@ test "every file of the proof reads without a problem, and prints back byte for 
         try syntax.print(&out.writer, &f);
         try std.testing.expectEqualStrings(text, out.written());
     }
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     try std.testing.expect(sections >= 20);
 }

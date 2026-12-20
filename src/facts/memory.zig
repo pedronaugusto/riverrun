@@ -4,6 +4,7 @@
 //! only for the keys set, each with the stamp of its last change.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const value = @import("value.zig");
 const schema_ = @import("schema.zig");
 const store_ = @import("store.zig");
@@ -178,18 +179,18 @@ test "a store holds its facts' kinds and marks what changed" {
     var m: Memory = try .init(gpa, testing.schema);
     defer m.deinit();
     const s = m.store();
-    try std.testing.expectEqual(@as(u16, 0), s.get(testing.life).one_of);
+    try expect.equal(@as(u16, 0), s.get(testing.life).one_of);
     try s.set(testing.life, .{ .one_of = 1 });
-    try std.testing.expectError(error.WrongKind, s.set(testing.life, .{ .int = 1 }));
-    try std.testing.expectError(error.ItemOutOfRange, s.set(testing.life, .{ .one_of = 2 }));
+    try expect.failure(error.WrongKind, s.set(testing.life, .{ .int = 1 }));
+    try expect.failure(error.ItemOutOfRange, s.set(testing.life, .{ .one_of = 2 }));
     const before = s.changes().now();
     try s.set(testing.life, .{ .one_of = 1 });
-    try std.testing.expectEqual(before, s.changes().now());
+    try expect.equal(before, s.changes().now());
     try s.set(testing.name, .{ .text = "Iris" });
     try s.set(testing.name, .{ .text = "Iris June" });
     try std.testing.expectEqualStrings("Iris June", s.get(testing.name).text);
     var long: [value.max_text + 1]u8 = @splat('a');
-    try std.testing.expectError(error.TextTooLong, s.set(testing.name, .{ .text = &long }));
+    try expect.failure(error.TextTooLong, s.set(testing.name, .{ .text = &long }));
 }
 
 test "effects are applied by the host, and an action is handed back" {
@@ -197,16 +198,16 @@ test "effects are applied by the host, and an action is handed back" {
     var m: Memory = try .init(gpa, testing.schema);
     defer m.deinit();
     const s = m.store();
-    try std.testing.expectEqual(@as(?store_.Call, null), try store_.apply(s, .{ .add = .{ .fact = testing.kept, .item = 2 } }));
+    try expect.equal(@as(?store_.Call, null), try store_.apply(s, .{ .add = .{ .fact = testing.kept, .item = 2 } }));
     _ = try store_.apply(s, .{ .add = .{ .fact = testing.kept, .item = 0 } });
     _ = try store_.apply(s, .{ .remove = .{ .fact = testing.kept, .item = 2 } });
-    try std.testing.expectEqual(@as(usize, 1), s.get(testing.kept).set_of.count());
-    try std.testing.expectError(error.ItemOutOfRange, store_.apply(s, .{ .add = .{ .fact = testing.kept, .item = 9 } }));
+    try expect.equal(@as(usize, 1), s.get(testing.kept).set_of.count());
+    try expect.failure(error.ItemOutOfRange, store_.apply(s, .{ .add = .{ .fact = testing.kept, .item = 9 } }));
     const call = (try store_.apply(s, .{ .call = .{ .action = .fromRaw(0), .args = &.{.{ .one_of = 1 }}, .result = testing.met } })).?;
-    try std.testing.expectEqual(@as(u16, 0), call.action.raw());
+    try expect.equal(@as(u16, 0), call.action.raw());
     try std.testing.expect(call.result.?.eql(testing.met));
     m.reset(testing.life_scope);
-    try std.testing.expectEqual(@as(usize, 0), s.get(testing.kept).set_of.count());
+    try expect.equal(@as(usize, 0), s.get(testing.kept).set_of.count());
 }
 
 test "an int changes by an amount, and never past what it holds" {
@@ -216,10 +217,10 @@ test "an int changes by an amount, and never past what it holds" {
     const s = m.store();
     _ = try store_.apply(s, .{ .change = .{ .fact = testing.hour, .by = 5 } });
     _ = try store_.apply(s, .{ .change = .{ .fact = testing.hour, .by = -2 } });
-    try std.testing.expectEqual(@as(i64, 3), s.get(testing.hour).int);
+    try expect.equal(@as(i64, 3), s.get(testing.hour).int);
     try s.set(testing.hour, .{ .int = std.math.maxInt(i64) });
-    try std.testing.expectError(error.Overflow, store_.apply(s, .{ .change = .{ .fact = testing.hour, .by = 1 } }));
-    try std.testing.expectError(error.WrongKind, store_.apply(s, .{ .change = .{ .fact = testing.met, .by = 1 } }));
+    try expect.failure(error.Overflow, store_.apply(s, .{ .change = .{ .fact = testing.hour, .by = 1 } }));
+    try expect.failure(error.WrongKind, store_.apply(s, .{ .change = .{ .fact = testing.met, .by = 1 } }));
 }
 
 test "a bounded int starts, and is reset, at the value in its range nearest 0, so it always lies in its range" {
@@ -236,21 +237,21 @@ test "a bounded int starts, and is reset, at the value in its range nearest 0, s
     var m: Memory = try .init(gpa, schema);
     defer m.deinit();
     // read before any write
-    try std.testing.expectEqual(@as(i64, 5), m.get(x).int);
-    try std.testing.expectEqual(@as(i64, -3), m.get(.fromRaw(1)).int);
-    try std.testing.expectEqual(@as(i64, 0), m.get(.fromRaw(2)).int);
-    try std.testing.expectEqual(@as(i64, 5), m.getKey(opinion, 41).int);
+    try expect.equal(@as(i64, 5), m.get(x).int);
+    try expect.equal(@as(i64, -3), m.get(.fromRaw(1)).int);
+    try expect.equal(@as(i64, 0), m.get(.fromRaw(2)).int);
+    try expect.equal(@as(i64, 5), m.getKey(opinion, 41).int);
     // set, then reset
     try m.set(x, .{ .int = 7 });
     try m.setKey(opinion, 41, .{ .int = 9 });
     const before = m.changes.now();
     m.reset(scope);
-    try std.testing.expectEqual(@as(i64, 5), m.get(x).int);
-    try std.testing.expectEqual(@as(i64, 5), m.getKey(opinion, 41).int);
+    try expect.equal(@as(i64, 5), m.get(x).int);
+    try expect.equal(@as(i64, 5), m.getKey(opinion, 41).int);
     try std.testing.expect(m.changes.now() > before);
     // a key set to where it starts holds nothing to save
     try m.setKey(opinion, 42, .{ .int = 5 });
-    try std.testing.expectEqual(@as(usize, 0), m.keyed[opinion.raw()].count());
+    try expect.equal(@as(usize, 0), m.keyed[opinion.raw()].count());
 }
 
 test "a fact kept per thing holds a value only for the keys set, each with its own stamp" {
@@ -264,17 +265,17 @@ test "a fact kept per thing holds a value only for the keys set, each with its o
     defer m.deinit();
     const s = m.store();
     const opinion: FactId = .fromRaw(0);
-    try std.testing.expectEqual(@as(i64, 0), s.getKey(opinion, 7).int);
+    try expect.equal(@as(i64, 0), s.getKey(opinion, 7).int);
     try s.setKey(opinion, 7, .{ .int = -50 });
     const stamp = s.keyStamp(opinion, 7);
     try s.setKey(opinion, 9, .{ .int = 3 });
-    try std.testing.expectEqual(stamp, s.keyStamp(opinion, 7));
+    try expect.equal(stamp, s.keyStamp(opinion, 7));
     try std.testing.expect(s.keyStamp(opinion, 9) > stamp);
-    try std.testing.expectEqual(@as(u64, 0), s.keyStamp(opinion, 11));
-    try std.testing.expectError(error.WrongKey, s.set(opinion, .{ .int = 1 }));
-    try std.testing.expectError(error.WrongKey, s.setKey(.fromRaw(1), 7, .{ .boolean = true }));
+    try expect.equal(@as(u64, 0), s.keyStamp(opinion, 11));
+    try expect.failure(error.WrongKey, s.set(opinion, .{ .int = 1 }));
+    try expect.failure(error.WrongKey, s.setKey(.fromRaw(1), 7, .{ .boolean = true }));
     _ = try store_.apply(s, .{ .change = .{ .fact = opinion, .key = 7, .by = 10 } });
-    try std.testing.expectEqual(@as(i64, -40), s.getKey(opinion, 7).int);
+    try expect.equal(@as(i64, -40), s.getKey(opinion, 7).int);
     m.reset(world);
-    try std.testing.expectEqual(@as(i64, 0), s.getKey(opinion, 7).int);
+    try expect.equal(@as(i64, 0), s.getKey(opinion, 7).int);
 }

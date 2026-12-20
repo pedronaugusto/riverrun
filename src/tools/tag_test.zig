@@ -4,6 +4,7 @@
 //! compiles to the same story as before, its line ids aside.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const shakedown = @import("shakedown");
 const river = @import("riverrun-compiler");
 const runtime = @import("riverrun");
@@ -166,22 +167,22 @@ fn expectTagged(a: std.mem.Allocator, pages: []const Manuscript.Page, case: *sha
     for (before.files, given.files, given.added, after_pages, pages) |*was, *now, n, *p, page| {
         added += n;
         // every row as it was but for an id where it had none
-        try std.testing.expectEqual(was.rows.len, now.rows.len);
+        try expect.equal(was.rows.len, now.rows.len);
         var ids: u32 = 0;
         for (was.rows, now.rows) |r, t| {
             if (r.id.len == 0 and t.id.len > 0) {
-                try std.testing.expectEqual(@as(u32, 1), t.before_id);
-                try std.testing.expectEqual(@as(usize, 1 + tag.length), t.id.len);
+                try expect.equal(@as(u32, 1), t.before_id);
+                try expect.equal(@as(usize, 1 + tag.length), t.id.len);
                 ids += 1;
                 var plain = t;
                 plain.before_id = r.before_id;
                 plain.id = r.id;
-                try std.testing.expectEqualDeep(r, plain);
-            } else try std.testing.expectEqualDeep(r, t);
+                try expect.equalDeep(r, plain);
+            } else try expect.equalDeep(r, t);
         }
-        try std.testing.expectEqual(n, ids);
+        try expect.equal(n, ids);
         const text = try printed(a, now);
-        try std.testing.expectEqual(page.text.len + n * (2 + tag.length), text.len);
+        try expect.equal(page.text.len + n * (2 + tag.length), text.len);
         p.* = .{ .path = page.path, .text = text };
     }
     if (added > 0) case.reached("tagged");
@@ -189,15 +190,15 @@ fn expectTagged(a: std.mem.Allocator, pages: []const Manuscript.Page, case: *sha
     var after: Manuscript = try .read(gpa, after_pages);
     defer after.deinit();
     for (after.diags.list.items) |d| std.debug.print("the tagged files read with a diagnostic: {s}\n", .{d.message});
-    try std.testing.expectEqual(before.diags.list.items.len, after.diags.list.items.len);
-    try std.testing.expectEqual(@as(usize, 0), (try tag.missing(a, after.files)).len);
-    for ((try tag.give(a, after.files)).added) |n| try std.testing.expectEqual(@as(u32, 0), n);
+    try expect.equal(before.diags.list.items.len, after.diags.list.items.len);
+    try expect.equal(@as(usize, 0), (try tag.missing(a, after.files)).len);
+    for ((try tag.give(a, after.files)).added) |n| try expect.equal(@as(u32, 0), n);
     // the new ids are as many as were added, and none is one the story had or another new one
     var had: std.StringHashMapUnmanaged(void) = .empty;
     for (before.files) |f| for (f.rows) |r| if (r.id.len > 0) try had.put(a, r.id, {});
     var has: std.StringHashMapUnmanaged(void) = .empty;
     for (after.files) |f| for (f.rows) |r| if (r.id.len > 0) try has.put(a, r.id, {});
-    try std.testing.expectEqual(had.count() + added, has.count());
+    try expect.equal(had.count() + added, has.count());
     // compiled before, compiled after: the same story but for its ids
     var was_built, var was = try Manuscript.build(gpa, pages, joined, .development);
     defer was_built.deinit();
@@ -214,7 +215,7 @@ fn expectTagged(a: std.mem.Allocator, pages: []const Manuscript.Page, case: *sha
     const x = try unkeyed(a, x_story.graph, x_story.words);
     const y = try unkeyed(a, y_story.graph, y_story.words);
     try expectSameRows(x.json, y.json);
-    try std.testing.expectEqual(x.lines.len, y.lines.len);
+    try expect.equal(x.lines.len, y.lines.len);
     for (x.lines, y.lines) |l, r| try std.testing.expectEqualStrings(l, r);
     case.reached("compared compiled");
 }

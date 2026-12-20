@@ -12,6 +12,7 @@ const print = @import("print.zig");
 const lines = @import("lines.zig");
 
 const testing = std.testing;
+const expect = @import("shakedown").expect;
 const gen = shakedown.gen;
 const Span = source.Span;
 
@@ -126,11 +127,11 @@ fn apart(spans: []Span) error{TestUnexpectedResult}!void {
 /// The spans property over a file read from `text`: every node inside its parent and apart from its siblings, the
 /// root the whole input, every diagnostic inside the input.
 fn expectSpans(a: std.mem.Allocator, file: ast.File, diags: *const source.Diagnostics, text: []const u8) !void {
-    try testing.expectEqual(Span{ .file = 0, .start = 0, .end = @intCast(text.len) }, file.span);
+    try expect.equal(Span{ .file = 0, .start = 0, .end = @intCast(text.len) }, file.span);
     var top: std.ArrayList(Span) = .empty;
     try nest(ast.File, file, file.span, &top, a);
     for (diags.list.items) |d| {
-        try testing.expectEqual(@as(source.FileId, 0), d.span.file);
+        try expect.equal(@as(source.FileId, 0), d.span.file);
         try testing.expect(d.span.start <= d.span.end and d.span.end <= text.len);
     }
 }
@@ -386,9 +387,9 @@ test "a place is a line and a column worked out from a range, by rows, a byte-or
     defer diags.deinit(gpa);
     const text = "\u{FEFF}== a\r\n// note\nDAD: Go.\n  [x = 1]";
     const file = try parse.parseFile(arena.allocator(), gpa, &diags, 0, "a.river", text);
-    try testing.expectEqual(source.Place{ .line = 1, .col = 4 }, file.place(file.sections[0].name.span));
-    try testing.expectEqual(source.Place{ .line = 3, .col = 1 }, file.place(file.sections[0].body[0].span));
-    try testing.expectEqual(source.Place{ .line = 4, .col = 3 }, file.place(file.sections[0].body[0].kind.line.effects[0].span));
+    try expect.equal(source.Place{ .line = 1, .col = 4 }, file.place(file.sections[0].name.span));
+    try expect.equal(source.Place{ .line = 3, .col = 1 }, file.place(file.sections[0].body[0].span));
+    try expect.equal(source.Place{ .line = 4, .col = 3 }, file.place(file.sections[0].body[0].kind.line.effects[0].span));
 }
 
 test "a part's `when` with no braces, a word after an extern's marks and a row of tags alone are read, not trapped" {
@@ -424,7 +425,7 @@ test "every name a story declares is a name: a fact's, a cast id, an extern's an
         var diags: source.Diagnostics = .{};
         defer diags.deinit(testing.allocator);
         _ = try parse.parseFile(state.allocator(), testing.allocator, &diags, 0, "story.river", case.text);
-        try testing.expectEqual(@as(usize, 1), diags.list.items.len);
+        try expect.equal(@as(usize, 1), diags.list.items.len);
         try testing.expectEqualStrings(case.message, diags.list.items[0].message);
     }
 }

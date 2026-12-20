@@ -19,6 +19,7 @@
 //! has them all is left as it is.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const river = @import("riverrun-compiler");
 
@@ -164,7 +165,7 @@ const Walk = struct {
 
 test "an id is a letter then five of Crockford's base 32, made the same way every time" {
     const a = make("kitchen", "", 0, "MUM: Go.", 0);
-    try std.testing.expectEqualSlices(u8, &a, &make("kitchen", "", 0, "MUM: Go.", 0));
+    try expect.equalSlices(u8, &a, &make("kitchen", "", 0, "MUM: Go.", 0));
     try std.testing.expect(std.mem.findScalar(u8, first, a[0]) != null);
     for (a[1..]) |c| try std.testing.expect(std.mem.findScalar(u8, rest, c) != null);
     try std.testing.expect(!std.mem.eql(u8, &a, &make("kitchen", "", 0, "MUM: Go.", 1)));
@@ -180,11 +181,11 @@ test "every line and choice is given an id at its row's end, before its comment,
     defer diags.deinit(gpa);
     const text = "== a   // the start\r\nMUM: Go.   // why  \r\n  [x = 1]\n* Run. ^r1\n- (ask) * Stay.\n{ met } Wait.\n= p   when { met }   Words.";
     const tree = try syntax.parse(a, gpa, &diags, 0, "a.river", text);
-    try std.testing.expectEqual(@as(usize, 0), diags.errors());
+    try expect.equal(@as(usize, 0), diags.errors());
     const files: []const ast.File = &.{tree};
-    try std.testing.expectEqual(@as(usize, 4), (try missing(a, files)).len);
+    try expect.equal(@as(usize, 4), (try missing(a, files)).len);
     const given = try give(a, files);
-    try std.testing.expectEqual(@as(u32, 4), given.added[0]);
+    try expect.equal(@as(u32, 4), given.added[0]);
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     try syntax.print(&out.writer, &given.files[0]);
@@ -195,9 +196,9 @@ test "every line and choice is given an id at its row's end, before its comment,
     try std.testing.expectEqualStrings(want, out.written());
     // read again, every line has its id, and giving them again changes nothing
     const again = try syntax.parse(a, gpa, &diags, 0, "a.river", out.written());
-    try std.testing.expectEqual(@as(usize, 0), diags.errors());
-    try std.testing.expectEqual(@as(usize, 0), (try missing(a, &.{again})).len);
-    try std.testing.expectEqual(@as(u32, 0), (try give(a, &.{again})).added[0]);
+    try expect.equal(@as(usize, 0), diags.errors());
+    try expect.equal(@as(usize, 0), (try missing(a, &.{again})).len);
+    try expect.equal(@as(u32, 0), (try give(a, &.{again})).added[0]);
 }
 
 test "a new id is never one the story already has, in any of its files" {
@@ -212,8 +213,8 @@ test "a new id is never one the story already has, in any of its files" {
     const one = try syntax.parse(a, gpa, &diags, 0, "one.river", try std.mem.concat(a, u8, &.{ "== b\nStay. ^", &taken, "\n" }));
     const two = try syntax.parse(a, gpa, &diags, 1, "two.river", "== a\nGo.\n");
     const given = try give(a, &.{ one, two });
-    try std.testing.expectEqual(@as(u32, 0), given.added[0]);
-    try std.testing.expectEqual(@as(u32, 1), given.added[1]);
+    try expect.equal(@as(u32, 0), given.added[0]);
+    try expect.equal(@as(u32, 1), given.added[1]);
     const second = make("a", "", 0, "Go.", 1);
     try std.testing.expectEqualStrings(&second, given.files[1].rows[1].id[1..]);
 }

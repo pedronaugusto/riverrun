@@ -2,6 +2,7 @@
 //! compiled and told by a session, so what is checked is what a player sees.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 const story = @import("riverrun").story;
@@ -124,7 +125,7 @@ test "conditions with else, ints changed by an amount, alternatives and a pool" 
     try t.memory.set(t.fact("hour"), .{ .int = 22 });
     try t.session.start(.fromRaw(0), t.section("a"));
     try t.effects();
-    try std.testing.expectEqual(@as(i64, -3), t.memory.get(t.fact("points")).int);
+    try expect.equal(@as(i64, -3), t.memory.get(t.fact("points")).int);
     try t.line("Below zero.");
     try t.line("Margaret counts.");
     try t.line("Her reading glasses, folded.");
@@ -209,12 +210,12 @@ test "a registered kind's builtin is compiled for its package, and its pass adds
     defer out.deinit(gpa);
     const s: story.Story = try .init(out.graph, .{});
     try std.testing.expectEqualStrings("stages", s.block("cairn").?.bytes);
-    try std.testing.expectEqual(@as(u32, 1), s.len(.builtins));
+    try expect.equal(@as(u32, 1), s.len(.builtins));
     const call = s.builtin(0);
     try std.testing.expectEqualStrings("since", call.name);
     try std.testing.expectEqualStrings("pelts.asked", s.section(.fromRaw(s.builtinArg(call.args.start))).name);
-    try std.testing.expectEqual(facts.Role.clock, s.fact(.fromRaw(@intCast(s.builtinArg(call.args.start + 1)))).role);
-    try std.testing.expectEqual(story.Section.Kind.other, s.section(s.sectionNamed("pelts.late").?).kind);
+    try expect.equal(facts.Role.clock, s.fact(.fromRaw(@intCast(s.builtinArg(call.args.start + 1)))).role);
+    try expect.equal(story.Section.Kind.other, s.section(s.sectionNamed("pelts.late").?).kind);
 }
 
 test "a pass that refuses the story says where, and one that fails saying nothing is named" {
@@ -241,11 +242,11 @@ test "a pass that refuses the story says where, and one that fails saying nothin
         tree.* = try syntax.parse(arena.allocator(), gpa, &diags, 0, "a.river", "== pelts (quest)\nHilde wants ten pelts.\n");
         var checked = try check.run(gpa, &diags, tree[0..1], .{ .kinds = &.{quest} });
         defer checked.deinit();
-        try std.testing.expectEqual(@as(usize, 0), diags.errors());
-        try std.testing.expectError(error.PassFailed, compile.run(gpa, &diags, &checked, .{ .passes = &.{.{ .name = "cairn", .run = case[0] }} }));
-        try std.testing.expectEqual(@as(usize, 1), diags.errors());
+        try expect.equal(@as(usize, 0), diags.errors());
+        try expect.failure(error.PassFailed, compile.run(gpa, &diags, &checked, .{ .passes = &.{.{ .name = "cairn", .run = case[0] }} }));
+        try expect.equal(@as(usize, 1), diags.errors());
         const d = diags.list.items[diags.list.items.len - 1];
-        try std.testing.expectEqual(@as(u32, case[1]), tree.place(d.span).line);
+        try expect.equal(@as(u32, case[1]), tree.place(d.span).line);
         try std.testing.expectEqualStrings(case[2], d.message);
     }
 }
@@ -262,7 +263,7 @@ test "the facts a registered kind declares are compiled and saved as the story's
     }, .{ .kinds = &.{quest} }, &.{}, testing.NoHost{});
     defer t.deinit();
     const late = t.fact("pelts.late");
-    try std.testing.expectEqual(facts.Role.game, t.story.fact(late).role);
+    try expect.equal(facts.Role.game, t.story.fact(late).role);
     try std.testing.expectEqualStrings("quests", t.story.scope(t.story.fact(late).scope));
     try t.memory.set(late, .{ .boolean = true });
     try t.session.start(.fromRaw(0), t.section("a"));
@@ -272,8 +273,8 @@ test "the facts a registered kind declares are compiled and saved as the story's
     try facts.snapshot.write(&t.memory, &out.writer, t.story.fact(late).scope, t.story.hash());
     try std.testing.expect(std.mem.find(u8, out.written(), "pelts.late") != null);
     // the quest's package runs its sections, so no visit count is kept for them but what `seen` reads
-    try std.testing.expectEqual(@as(?facts.FactId, null), t.story.section(t.section("pelts")).visits);
-    try std.testing.expectEqual(@as(?facts.FactId, null), t.story.section(t.section("pelts.asked")).visits);
+    try expect.equal(@as(?facts.FactId, null), t.story.section(t.section("pelts")).visits);
+    try expect.equal(@as(?facts.FactId, null), t.story.section(t.section("pelts.asked")).visits);
     try std.testing.expect(t.story.section(t.section("a")).visits != null);
     // a part is a section of its own, which knows the section it is part of
     try std.testing.expect(t.story.section(t.section("pelts.asked")).part_of.?.eql(t.section("pelts")));
@@ -321,7 +322,7 @@ test "a section kept per thing is evaluated for one, its roles given or read as 
     const entry = s.node(s.section(s.sectionNamed("bounty.ask").?).entry.?).step.effects.effects;
     _ = try facts.apply(memory.store(), try run.eval.effect(cx, s.effect(entry.start)));
     try std.testing.expect(memory.getKey(asked, 7).set_of.isSet(1));
-    try std.testing.expectEqual(@as(usize, 0), memory.getKey(asked, 8).set_of.count());
+    try expect.equal(@as(usize, 0), memory.getKey(asked, 8).set_of.count());
     var both = memory.getKey(asked, 7).set_of;
     both.set(0);
     try memory.setKey(asked, 7, .{ .set_of = both });
@@ -359,8 +360,8 @@ test "rules from the text: a slight lowers honor, and time alone brings it back"
         };
         lowest = @min(lowest, t.memory.get(t.fact("honor")).int);
     }
-    try std.testing.expectEqual(@as(i64, -5), lowest);
-    try std.testing.expectEqual(@as(i64, 0), t.memory.get(t.fact("honor")).int);
+    try expect.equal(@as(i64, -5), lowest);
+    try expect.equal(@as(i64, 0), t.memory.get(t.fact("honor")).int);
 }
 
 // Rounds of rules until none fires, their effects applied at once, as a host that applies effects does.
@@ -411,24 +412,24 @@ test "a lever puzzle: in order it opens, a wrong lever or a slow hand starts it 
     try t.memory.set(levers, .{ .one_of = 0 });
     try settle(t, &rules);
     try lever(t, &rules, 0);
-    try std.testing.expectEqual(@as(u16, 1), t.memory.get(levers).one_of);
+    try expect.equal(@as(u16, 1), t.memory.get(levers).one_of);
     // the moment is over: it holds its first value, `nothing`, once every rule has seen it
-    try std.testing.expectEqual(@as(u16, 0), t.memory.get(pulled).one_of);
+    try expect.equal(@as(u16, 0), t.memory.get(pulled).one_of);
     try lever(t, &rules, 1);
-    try std.testing.expectEqual(@as(u16, 0), t.memory.get(levers).one_of);
+    try expect.equal(@as(u16, 0), t.memory.get(levers).one_of);
     try lever(t, &rules, 0);
     try lever(t, &rules, 2);
-    try std.testing.expectEqual(@as(u16, 2), t.memory.get(levers).one_of);
+    try expect.equal(@as(u16, 2), t.memory.get(levers).one_of);
     // too slow: eleven seconds after the second lever, it starts over
     for (1..12) |s| {
         try t.memory.set(t.fact("seconds"), .{ .int = @intCast(s) });
         try settle(t, &rules);
     }
-    try std.testing.expectEqual(@as(u16, 0), t.memory.get(levers).one_of);
+    try expect.equal(@as(u16, 0), t.memory.get(levers).one_of);
     try lever(t, &rules, 0);
     try lever(t, &rules, 2);
     try lever(t, &rules, 1);
-    try std.testing.expectEqual(@as(u16, 3), t.memory.get(levers).one_of);
+    try expect.equal(@as(u16, 3), t.memory.get(levers).one_of);
     try std.testing.expect(t.memory.get(t.fact("door")).boolean);
 }
 
@@ -474,10 +475,10 @@ test "facts kept per person: kill him, and his wife's opinion of you falls, and 
     // someone else killed: no rule reads that key, so none is evaluated
     try t.memory.setKey(t.fact("killed"), 3, .{ .boolean = true });
     _ = try rules.step();
-    try std.testing.expectEqual(@as(usize, 0), rules.watch.evaluated.items.len);
+    try expect.equal(@as(usize, 0), rules.watch.evaluated.items.len);
     try t.memory.setKey(t.fact("killed"), 1, .{ .boolean = true });
     try settle(t, &rules);
-    try std.testing.expectEqual(@as(i64, -50), t.memory.getKey(t.fact("opinion"), 2).int);
+    try expect.equal(@as(i64, -50), t.memory.getKey(t.fact("opinion"), 2).int);
     try std.testing.expect(t.memory.get(t.fact("furious")).boolean);
     try t.session.start(.fromRaw(0), t.section("talk"));
     try t.line("She will not look at you.");
@@ -503,7 +504,7 @@ test "honor is bounded: it stops at its ends however much it changes" {
     try t.effects();
     try t.line("At the bottom.");
     try t.end();
-    try std.testing.expectError(error.OutOfBounds, t.memory.set(t.fact("honor"), .{ .int = 101 }));
+    try expect.failure(error.OutOfBounds, t.memory.set(t.fact("honor"), .{ .int = 101 }));
 }
 
 const quest_schema: check.Schema = .{ .keys = &.{.{ .name = "title", .on = .{ .section = true }, .value = .text, .count = .one }} };
@@ -584,14 +585,14 @@ test "a migration runs once, when an older save loads, and never in a new game" 
     // a save from version 1: its version fact says so
     try t.memory.set(t.story.versionFact(), .{ .int = 1 });
     const fired = try rules.migrate();
-    try std.testing.expectEqual(@as(usize, 1), fired.len);
+    try expect.equal(@as(usize, 1), fired.len);
     for (fired[0].effects) |e| _ = try facts.apply(t.memory.store(), e);
-    try std.testing.expectEqual(@as(i64, 10), t.memory.get(t.fact("honor")).int);
-    try std.testing.expectEqual(@as(usize, 0), (try rules.migrate()).len);
+    try expect.equal(@as(i64, 10), t.memory.get(t.fact("honor")).int);
+    try expect.equal(@as(usize, 0), (try rules.migrate()).len);
     // a new game is of this version from the start
     try t.memory.set(t.story.versionFact(), .{ .int = 0 });
     try rules.start();
-    try std.testing.expectEqual(@as(usize, 0), (try rules.migrate()).len);
+    try expect.equal(@as(usize, 0), (try rules.migrate()).len);
 }
 
 const delivery_schema: check.Schema = .{ .keys = &.{
@@ -637,11 +638,11 @@ test "what the compiled format cannot hold is refused where it is written: a nam
         tree.* = try syntax.parse(a, gpa, &diags, 0, "a.river", case[0]);
         var checked = try check.run(gpa, &diags, tree[0..1], .{});
         defer checked.deinit();
-        try std.testing.expectEqual(@as(usize, 0), diags.errors());
-        try std.testing.expectError(error.StoryHasErrors, compile.run(gpa, &diags, &checked, .{}));
-        try std.testing.expectEqual(@as(usize, 1), diags.errors());
+        try expect.equal(@as(usize, 0), diags.errors());
+        try expect.failure(error.StoryHasErrors, compile.run(gpa, &diags, &checked, .{}));
+        try expect.equal(@as(usize, 1), diags.errors());
         const d = diags.list.items[diags.list.items.len - 1];
-        try std.testing.expectEqual(@as(u32, case[1]), tree.place(d.span).line);
+        try expect.equal(@as(u32, case[1]), tree.place(d.span).line);
         try std.testing.expectEqualStrings("this name, with the names it is written within, is longer than a compiled story holds (256 bytes): shorten it", d.message);
     }
 }

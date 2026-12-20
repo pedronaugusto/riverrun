@@ -28,6 +28,7 @@
 //! host's handle, which must then be the thing's lasting id.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const value = @import("value.zig");
 const schema_ = @import("schema.zig");
 const Memory = @import("memory.zig").Memory;
@@ -480,17 +481,17 @@ test "a scope's snapshot restores exactly, and leaves the other scopes alone" {
     defer out.deinit();
     try write(&m, &out.writer, testing.life_scope, 0xfeed);
     m.reset(testing.life_scope);
-    try std.testing.expectEqual(@as(u16, 0), m.get(testing.life).one_of);
+    try expect.equal(@as(u16, 0), m.get(testing.life).one_of);
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const report = try read(&m, arena.allocator(), testing.life_scope, 0xfeed, out.written());
     try std.testing.expect(report.same_story);
-    try std.testing.expectEqual(@as(usize, 0), report.dropped.len + report.added.len + report.lost.len);
-    try std.testing.expectEqual(@as(u16, 1), m.get(testing.life).one_of);
+    try expect.equal(@as(usize, 0), report.dropped.len + report.added.len + report.lost.len);
+    try expect.equal(@as(u16, 1), m.get(testing.life).one_of);
     try std.testing.expect(m.get(testing.kept).set_of.isSet(2));
-    try std.testing.expectEqual(@as(i64, 21), m.get(testing.hour).int);
+    try expect.equal(@as(i64, 21), m.get(testing.hour).int);
     try std.testing.expectEqualStrings("Iris", m.get(testing.name).text);
-    try std.testing.expectError(error.WrongScope, read(&m, arena.allocator(), testing.player_scope, 0xfeed, out.written()));
+    try expect.failure(error.WrongScope, read(&m, arena.allocator(), testing.player_scope, 0xfeed, out.written()));
 }
 
 test "a snapshot restored under a changed story matches facts and items by name" {
@@ -514,17 +515,17 @@ test "a snapshot restored under a changed story matches facts and items by name"
     defer arena.deinit();
     const report = try read(&n, arena.allocator(), testing.life_scope, 2, out.written());
     try std.testing.expect(!report.same_story);
-    try std.testing.expectEqual(@as(u16, 2), n.get(.fromRaw(1)).one_of);
+    try expect.equal(@as(u16, 2), n.get(.fromRaw(1)).one_of);
     try std.testing.expect(n.get(.fromRaw(3)).set_of.isSet(1));
-    try std.testing.expectEqual(@as(usize, 1), n.get(.fromRaw(3)).set_of.count());
-    try std.testing.expectEqual(@as(usize, 4), report.dropped.len);
+    try expect.equal(@as(usize, 1), n.get(.fromRaw(3)).set_of.count());
+    try expect.equal(@as(usize, 4), report.dropped.len);
     try std.testing.expectEqualStrings("met", report.dropped[0]);
     try std.testing.expectEqualStrings("hour", report.dropped[1]);
     try std.testing.expectEqualStrings("target", report.dropped[2]);
-    try std.testing.expectEqual(@as(usize, 2), report.added.len);
+    try expect.equal(@as(usize, 2), report.added.len);
     try std.testing.expectEqualStrings("hour", report.added[0]);
     try std.testing.expectEqualStrings("spoke", report.added[1]);
-    try std.testing.expectEqual(@as(usize, 1), report.lost.len);
+    try expect.equal(@as(usize, 1), report.lost.len);
     try std.testing.expectEqualStrings("dad", report.lost[0].item);
 }
 
@@ -538,9 +539,9 @@ test "a refused snapshot changes nothing" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const bytes = out.written();
-    try std.testing.expectError(error.Truncated, read(&m, arena.allocator(), testing.life_scope, 1, bytes[0 .. bytes.len - 1]));
-    try std.testing.expectError(error.BadMagic, read(&m, arena.allocator(), testing.life_scope, 1, "RRFACTX\x00"));
-    try std.testing.expectEqual(@as(u16, 1), m.get(testing.life).one_of);
+    try expect.failure(error.Truncated, read(&m, arena.allocator(), testing.life_scope, 1, bytes[0 .. bytes.len - 1]));
+    try expect.failure(error.BadMagic, read(&m, arena.allocator(), testing.life_scope, 1, "RRFACTX\x00"));
+    try expect.equal(@as(u16, 1), m.get(testing.life).one_of);
 }
 
 test "any bytes are restored or refused, never crash" {
@@ -587,15 +588,15 @@ test "a ref a story names is saved by its id, any other by the host's handle" {
     var again: Memory = try .init(gpa, testing.schema);
     defer again.deinit();
     const report = try readNamed(&again, arena.allocator(), testing.life_scope, 1, out.written(), names);
-    try std.testing.expectEqual(@as(usize, 0), report.lost.len);
-    try std.testing.expectEqual(@as(u64, 70), again.get(testing.target).ref);
-    try std.testing.expectEqual(@as(u64, 900), again.get(testing.ally).ref);
+    try expect.equal(@as(usize, 0), report.lost.len);
+    try expect.equal(@as(u64, 70), again.get(testing.target).ref);
+    try expect.equal(@as(u64, 900), again.get(testing.ally).ref);
     // a host that no longer knows the thing loses it, and says so
     var lost: Memory = try .init(gpa, testing.schema);
     defer lost.deinit();
     const r = try readNamed(&lost, arena.allocator(), testing.life_scope, 1, out.written(), .none);
     try std.testing.expectEqualStrings("margaret", r.lost[0].item);
-    try std.testing.expectEqual(Value.no_ref, lost.get(testing.target).ref);
+    try expect.equal(Value.no_ref, lost.get(testing.target).ref);
 }
 
 test "a moment is never saved: it is over before any save" {
@@ -617,9 +618,9 @@ test "a moment is never saved: it is over before any save" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const report = try read(&again, arena.allocator(), world, 1, out.written());
-    try std.testing.expectEqual(@as(usize, 0), report.added.len + report.dropped.len);
+    try expect.equal(@as(usize, 0), report.added.len + report.dropped.len);
     try std.testing.expect(again.get(.fromRaw(0)).boolean);
-    try std.testing.expectEqual(@as(u16, 0), again.get(.fromRaw(1)).one_of);
+    try expect.equal(@as(u16, 0), again.get(.fromRaw(1)).one_of);
 }
 
 test "a fact kept per thing is saved key by key, each key named, and a key no longer known is lost" {
@@ -652,8 +653,8 @@ test "a fact kept per thing is saved key by key, each key named, and a key no lo
     defer arena.deinit();
     const report = try readNamed(&again, arena.allocator(), world, 1, out.written(), names);
     // margaret is 70 now; hank is gone from this run, and lost
-    try std.testing.expectEqual(@as(i64, -50), again.getKey(.fromRaw(0), 70).int);
-    try std.testing.expectEqual(@as(usize, 1), report.lost.len);
+    try expect.equal(@as(i64, -50), again.getKey(.fromRaw(0), 70).int);
+    try expect.equal(@as(usize, 1), report.lost.len);
     try std.testing.expectEqualStrings("hank", report.lost[0].item);
     try std.testing.expect(again.getKey(.fromRaw(1), 1).boolean);
 }
@@ -674,6 +675,6 @@ test "a saved int past the bounds a patch declares is held at the nearer end, an
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const report = try read(&patched, arena.allocator(), world, 2, out.written());
-    try std.testing.expectEqual(@as(i64, 100), patched.get(.fromRaw(0)).int);
+    try expect.equal(@as(i64, 100), patched.get(.fromRaw(0)).int);
     try std.testing.expectEqualStrings("honor", report.clamped[0]);
 }

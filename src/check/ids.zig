@@ -9,6 +9,7 @@
 //! already; its lines carry ids as any line does.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const sym = @import("symbols.zig");
 const Checker = @import("Checker.zig");
@@ -126,5 +127,5 @@ test "a derived id is stable and moves with the words" {
     const a = try derive(&c, path, "dad", go);
     try std.testing.expectEqualStrings(a, try derive(&c, path, "dad", go));
     try std.testing.expect(!std.mem.eql(u8, a, try derive(&c, path, "dad", &.{.{ .span = .none, .kind = .{ .literal = "Go on." } }})));
-    try std.testing.expectEqual(@as(usize, 17), a.len);
+    try expect.equal(@as(usize, 17), a.len);
 }

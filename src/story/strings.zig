@@ -7,6 +7,7 @@
 //! Ids are kept in ascending order, so a line is found by binary search.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const format = @import("format.zig");
 const tables = @import("tables.zig");
 const templates = @import("template.zig");
@@ -202,8 +203,8 @@ test "a string table finds lines by id, and refuses an id given twice" {
     try std.testing.expectEqualStrings("Go.", s.template(a).?);
     try std.testing.expectEqualStrings("kitchen_1985.shop", s.idText(b).?);
     try std.testing.expectEqualStrings("en", s.locale());
-    try std.testing.expectEqual(@as(?u32, null), s.find(try lineId("nowhere")));
-    try std.testing.expectError(error.DuplicateLineId, write(gpa, &.{
+    try expect.equal(@as(?u32, null), s.find(try lineId("nowhere")));
+    try expect.failure(error.DuplicateLineId, write(gpa, &.{
         .{ .id = a, .id_text = "kitchen_1985.go", .template = "Go." },
         .{ .id = a, .id_text = "kitchen_1985.go", .template = "Vai." },
     }, "pt", 7));

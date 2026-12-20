@@ -5,6 +5,7 @@
 //! many files and writers never clash.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const value = @import("value.zig");
 
 const FactId = value.FactId;
@@ -159,9 +160,9 @@ test "a schema with a name declared twice is refused" {
         .{ .name = "met", .scope = life, .kind = .boolean },
         .{ .name = "met", .scope = life, .kind = .int },
     } };
-    try std.testing.expectError(error.DuplicateFact, twice.validate(gpa));
+    try expect.failure(error.DuplicateFact, twice.validate(gpa));
     const bare: Schema = .{ .scopes = &.{"life"}, .facts = &.{.{ .name = "life", .scope = life, .kind = .one_of }} };
-    try std.testing.expectError(error.ItemsDoNotFitKind, bare.validate(gpa));
+    try expect.failure(error.ItemsDoNotFitKind, bare.validate(gpa));
 }
 
 test "a set holds at most max_items" {
@@ -170,7 +171,7 @@ test "a set holds at most max_items" {
     var buf: [value.max_items + 1][8]u8 = undefined;
     for (&names, &buf, 0..) |*n, *b, i| n.* = try std.mem.print(b, "i{d}", .{i});
     const big: Schema = .{ .scopes = &.{"life"}, .facts = &.{.{ .name = "kept", .scope = .fromRaw(0), .kind = .set_of, .items = &names }} };
-    try std.testing.expectError(error.TooManyItems, big.validate(gpa));
+    try expect.failure(error.TooManyItems, big.validate(gpa));
     const fits: Schema = .{ .scopes = &.{"life"}, .facts = &.{.{ .name = "kept", .scope = .fromRaw(0), .kind = .set_of, .items = names[0..value.max_items] }} };
     try fits.validate(gpa);
 }

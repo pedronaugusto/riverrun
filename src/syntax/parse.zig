@@ -12,6 +12,7 @@
 //! brackets is a step of effects, and a tag there is refused.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const ast = @import("ast.zig");
 const source = @import("source.zig");
 const lines_mod = @import("lines.zig");
@@ -1309,16 +1310,16 @@ const Split = struct {
 };
 
 test "a speaker is capitals before a colon, a delivery in parentheses between" {
-    try std.testing.expectEqual(@as(usize, 3), speakerOf("DAD: Go.").?.name);
-    try std.testing.expectEqual(@as(usize, 9), speakerOf("A CELLIST: She stopped us.").?.colon);
-    try std.testing.expectEqual(@as(?Speaker, null), speakerOf("22:31. The bus stop is four minutes away."));
-    try std.testing.expectEqual(@as(?Speaker, null), speakerOf("Royal College of Music, 1958: “…”"));
+    try expect.equal(@as(usize, 3), speakerOf("DAD: Go.").?.name);
+    try expect.equal(@as(usize, 9), speakerOf("A CELLIST: She stopped us.").?.colon);
+    try expect.equal(@as(?Speaker, null), speakerOf("22:31. The bus stop is four minutes away."));
+    try expect.equal(@as(?Speaker, null), speakerOf("Royal College of Music, 1958: “…”"));
     const astro = speakerOf("ASTRO (laughing manically): Not even close.").?;
-    try std.testing.expectEqual(@as(usize, 5), astro.name);
-    try std.testing.expectEqual([2]usize{ 6, 25 }, astro.delivery.?);
-    try std.testing.expectEqual(@as(usize, 26), astro.colon);
+    try expect.equal(@as(usize, 5), astro.name);
+    try expect.equal([2]usize{ 6, 25 }, astro.delivery.?);
+    try expect.equal(@as(usize, 26), astro.colon);
     // capitals and words in parentheses, with no colon after them, are narration
-    try std.testing.expectEqual(@as(?Speaker, null), speakerOf("NASA (the agency) said nothing."));
+    try expect.equal(@as(?Speaker, null), speakerOf("NASA (the agency) said nothing."));
 }
 
 test "a small story reads into sections, statements and tags" {
@@ -1345,17 +1346,17 @@ test "a small story reads into sections, statements and tags" {
         \\  -> fork_1985
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "kitchen.river", story);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
-    try std.testing.expectEqual(@as(usize, 2), f.decls.len);
-    try std.testing.expectEqual(@as(usize, 3), f.decls[1].kind.facts.entries[0].type.set_of.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 2), f.decls.len);
+    try expect.equal(@as(usize, 3), f.decls[1].kind.facts.entries[0].type.set_of.len);
     try expectWritten(story, f.decls[1].kind.facts.entries[0].type.set_of[2].span, "hands");
     const s = f.sections[0];
     try std.testing.expectEqualStrings("kitchen_1985", s.name.text);
     try std.testing.expectEqualStrings("talk", s.tags[0].key.text);
-    try std.testing.expectEqual(@as(usize, 4), s.body.len);
+    try expect.equal(@as(usize, 4), s.body.len);
     const c = s.body[2].kind.choice;
     try std.testing.expect(c.cond != null);
-    try std.testing.expectEqual(@as(usize, 2), c.body.len);
+    try expect.equal(@as(usize, 2), c.body.len);
     try std.testing.expectEqualStrings("known", s.body[2].tags[0].key.text);
 }
 
@@ -1378,7 +1379,7 @@ test "a span is the range its words are written in, past the spaces trimmed" {
         \\  -> end
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     const body = f.sections[0].body;
     try expectWritten(story, body[0].kind.cond.cond.span, "met");
     try expectWritten(story, body[0].kind.cond.body[0].span, "Go.");
@@ -1409,14 +1410,14 @@ test "a module, clocks, refs and the host's vocabulary with outcomes and stamps"
         \\-> end
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "harbour.river", story);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     try std.testing.expectEqualStrings("harbour", f.module.?.text);
     const day = f.decls[0].kind.facts.entries[0];
     try std.testing.expect(day.clock and day.game);
     try std.testing.expectEqualStrings("person", f.decls[0].kind.facts.entries[1].type.ref.text);
     const ext = f.decls[1].kind.externs;
-    try std.testing.expectEqual(@as(usize, 1), ext[0].params.len);
-    try std.testing.expectEqual(@as(usize, 2), ext[0].params[0].type.one_of.len);
+    try expect.equal(@as(usize, 1), ext[0].params.len);
+    try expect.equal(@as(usize, 2), ext[0].params[0].type.one_of.len);
     try std.testing.expectEqualStrings("kind", ext[1].params[0].name.?.text);
     try std.testing.expectEqualStrings("stock", ext[1].reads.?.family.text);
     try std.testing.expectEqualStrings("kind", ext[1].reads.?.keys[0].text);
@@ -1465,13 +1466,13 @@ test "a section's own facts come straight under its heading, its roles marked" {
         \\  later: bool
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     const s = f.sections[0];
-    try std.testing.expectEqual(@as(usize, 2), s.facts.len);
+    try expect.equal(@as(usize, 2), s.facts.len);
     try std.testing.expect(s.facts[0].entries[0].role and !s.facts[0].entries[0].game);
     try std.testing.expectEqualStrings("player", s.facts[1].scope.?.text);
     // after a part, a facts block is the story's own again
-    try std.testing.expectEqual(@as(usize, 1), f.decls.len);
+    try expect.equal(@as(usize, 1), f.decls.len);
 }
 
 test "an effect writes one fact by what follows `=`, `+=` or `-=`, a sum among them, and never writes a sum" {
@@ -1494,13 +1495,13 @@ test "an effect writes one fact by what follows `=`, `+=` or `-=`, a sum among t
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story);
     const body = f.sections[0].body;
-    try std.testing.expectEqual(@as(i64, 2), body[0].kind.effect.add.amount.kind.int);
+    try expect.equal(@as(i64, 2), body[0].kind.effect.add.amount.kind.int);
     try std.testing.expectEqualStrings("penalty", body[1].kind.effect.remove.amount.kind.name);
-    try std.testing.expectEqual(ast.Expr.Op.sub, body[2].kind.effect.add.amount.kind.binary.op);
+    try expect.equal(ast.Expr.Op.sub, body[2].kind.effect.add.amount.kind.binary.op);
     try std.testing.expectEqualStrings("trust", body[2].kind.effect.add.fact.text);
-    try std.testing.expectEqual(ast.Expr.Op.sub, body[3].kind.effect.set.value.kind.binary.op);
+    try expect.equal(ast.Expr.Op.sub, body[3].kind.effect.set.value.kind.binary.op);
     try std.testing.expectEqualStrings("opinion", body[4].kind.effect.remove.fact.text);
-    try std.testing.expectEqual(@as(usize, 3), diags.errors());
+    try expect.equal(@as(usize, 3), diags.errors());
     for (diags.list.items, [_][]const u8{ "a + b", "a-b", "opinion(a) + 1" }, [_][]const u8{ "=", "+=", "=" }) |d, written, op| {
         try std.testing.expectEqualStrings(written, story[d.span.start..d.span.end]);
         try std.testing.expect(std.mem.find(u8, d.message, op) != null);
@@ -1526,11 +1527,11 @@ test "else follows a condition block, and nothing else" {
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story);
     const body = f.sections[0].body;
-    try std.testing.expectEqual(@as(usize, 2), body.len);
-    try std.testing.expectEqual(@as(usize, 1), body[0].kind.cond.body.len);
-    try std.testing.expectEqual(@as(usize, 2), body[0].kind.cond.otherwise.len);
+    try expect.equal(@as(usize, 2), body.len);
+    try expect.equal(@as(usize, 1), body[0].kind.cond.body.len);
+    try expect.equal(@as(usize, 2), body[0].kind.cond.otherwise.len);
     // an else after a condition written on its line is refused
-    try std.testing.expectEqual(@as(usize, 1), diags.errors());
+    try expect.equal(@as(usize, 1), diags.errors());
 }
 
 test "any bytes are read or refused, never crash" {
@@ -1561,13 +1562,13 @@ test "an extern's parameters are one type alone, or each named" {
         \\  sell(what: ref of item, to: ref of person)
         \\  feel(one of calm, angry, int) -> bool
     );
-    try std.testing.expectEqual(@as(usize, 2), diags.list.items.len);
+    try expect.equal(@as(usize, 2), diags.list.items.len);
     // a list's commas are its own: a type among its values is a second parameter written unnamed
     try std.testing.expectEqualStrings("`one of calm, angry, int` reads as one parameter, `int` among its values: two or more parameters are each named, `mood: one of calm, angry, times: int`", diags.list.items[1].message);
     const d = diags.list.items[0];
     try std.testing.expectEqualStrings("`ref of person, int` is more than one parameter: two or more are each named, `who: ref of person, coins: int`", d.message);
-    try std.testing.expectEqual(source.Place{ .line = 2, .col = 13 }, f.place(d.span));
-    try std.testing.expectEqual(@as(usize, 2), f.decls[0].kind.externs.len);
+    try expect.equal(source.Place{ .line = 2, .col = 13 }, f.place(d.span));
+    try expect.equal(@as(usize, 2), f.decls[0].kind.externs.len);
 }
 
 test "each mark design B refuses is reported where it is written, naming the form it means" {
@@ -1646,16 +1647,16 @@ test "a row of brackets under a line, a choice and a heading is theirs: tags, th
         \\  <-
     ;
     const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
-    try std.testing.expectEqual(@as(usize, 2), f.decls[0].kind.cast[0].tags.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 2), f.decls[0].kind.cast[0].tags.len);
     // the note is the rest of the row after the quoted name
     try std.testing.expectEqualStrings("the merchant", f.decls[0].kind.cast[0].relation.?);
     const s = f.sections[0];
-    try std.testing.expectEqual(@as(usize, 2), s.tags.len);
+    try expect.equal(@as(usize, 2), s.tags.len);
     try expectWritten(story, s.kind_span.?, "(pool 2)");
     // a candidate on one row: what is under the row is its line's
     const one = s.subsections[0];
-    try std.testing.expectEqual(@as(usize, 0), one.tags.len);
+    try expect.equal(@as(usize, 0), one.tags.len);
     try expectWritten(story, one.when_span.?, "{ met }");
     const line = one.body[0];
     try std.testing.expectEqualStrings("id", line.tags[0].key.text);
@@ -1663,7 +1664,7 @@ test "a row of brackets under a line, a choice and a heading is theirs: tags, th
     try expectWritten(story, line.tags[0].at(0), "k1");
     try std.testing.expectEqualStrings("at", line.tags[1].key.text);
     try std.testing.expectEqualStrings("pause", line.tags[2].key.text);
-    try std.testing.expectEqual(@as(usize, 1), line.kind.line.effects.len);
+    try expect.equal(@as(usize, 1), line.kind.line.effects.len);
     try expectWritten(story, line.kind.line.effects[0].span, "[met = false]");
     try expectWritten(story, line.kind.line.effects[0].kind.effect.span(), "met = false");
     try expectWritten(story, line.kind.line.delivery.?.span, "(quietly)");
@@ -1674,8 +1675,8 @@ test "a row of brackets under a line, a choice and a heading is theirs: tags, th
     try std.testing.expectEqualStrings("weight", two.tags[0].key.text);
     try std.testing.expect(two.body[0].kind == .effect);
     const run = two.body[1];
-    try std.testing.expectEqual(@as(usize, 2), run.tags.len);
-    try std.testing.expectEqual(@as(usize, 3), run.kind.choice.body.len);
+    try expect.equal(@as(usize, 2), run.tags.len);
+    try expect.equal(@as(usize, 3), run.kind.choice.body.len);
     try std.testing.expect(run.kind.choice.body[1].kind.flow.kind == .call);
     try expectWritten(story, run.kind.choice.body[1].kind.flow.span, "-> one ->");
     try std.testing.expectEqualStrings("one", run.kind.choice.body[1].kind.flow.kind.call.text);

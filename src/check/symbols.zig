@@ -8,6 +8,7 @@
 //! module today; modules are a reader change and that one rule.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const syntax = @import("../syntax.zig");
 
@@ -352,7 +353,7 @@ test "a module sees its own names, then the root's" {
     var n: Names(u8) = .{};
     try n.map.put(arena.allocator(), .{ .module = root, .name = "kept" }, 1);
     try n.map.put(arena.allocator(), .{ .module = .fromRaw(2), .name = "kept" }, 2);
-    try std.testing.expectEqual(@as(?u8, 2), n.find(.fromRaw(2), "kept"));
-    try std.testing.expectEqual(@as(?u8, 1), n.find(.fromRaw(3), "kept"));
-    try std.testing.expectEqual(@as(?u8, null), n.find(root, "spot"));
+    try expect.equal(@as(?u8, 2), n.find(.fromRaw(2), "kept"));
+    try expect.equal(@as(?u8, 1), n.find(.fromRaw(3), "kept"));
+    try expect.equal(@as(?u8, null), n.find(root, "spot"));
 }

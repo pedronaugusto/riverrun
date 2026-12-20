@@ -2,6 +2,7 @@
 //! checked, compiled, then told by a session over the default store.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 const story = @import("riverrun").story;
@@ -67,7 +68,7 @@ pub const Told = struct {
     pub fn choices(t: *Told, want: []const []const u8) !void {
         const step = try t.session.next(.fromRaw(0));
         if (step != .choices) return error.TestExpectedChoices;
-        try std.testing.expectEqual(want.len, step.choices.len);
+        try expect.equal(want.len, step.choices.len);
         for (want, step.choices) |w, have| {
             const shown = if (have.open) have.text else try t.arena.allocator().print("[{s}]", .{have.text});
             try std.testing.expectEqualStrings(w, shown);

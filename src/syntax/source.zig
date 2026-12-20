@@ -7,6 +7,7 @@
 //! problem in a file at once.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 
 /// A file of the story, by its place in the list the reader was given.
 pub const FileId = u16;
@@ -118,6 +119,6 @@ test "diagnostics are collected, and counted by severity" {
     defer d.deinit(gpa);
     try d.add(gpa, .{ .file = 0, .start = 3, .end = 6 }, .err, "unknown speaker {s}", .{"MUM"});
     try d.add(gpa, .{ .file = 0, .start = 9, .end = 12 }, .warning, "nothing sets {s}", .{"met"});
-    try std.testing.expectEqual(@as(usize, 1), d.errors());
+    try expect.equal(@as(usize, 1), d.errors());
     try std.testing.expectEqualStrings("unknown speaker MUM", d.list.items[0].message);
 }

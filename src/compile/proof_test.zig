@@ -5,6 +5,7 @@
 //! heard opens a choice; the fork.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 const story = @import("riverrun").story;
@@ -64,7 +65,7 @@ const Proof = struct {
     fn offered(p: *Proof, want: []const []const u8) !void {
         const step = try p.session.next(.fromRaw(0));
         if (step != .choices) return error.TestExpectedChoices;
-        try std.testing.expectEqual(want.len, step.choices.len);
+        try expect.equal(want.len, step.choices.len);
         for (want, step.choices) |w, c| {
             const shown = if (c.open) c.text else try p.arena.allocator().print("[{s}]", .{c.text});
             try std.testing.expectEqualStrings(w, shown);
@@ -93,7 +94,7 @@ fn told(p: *Proof) !void {
     }
     var checked = try check.run(gpa, &diags, &trees, wake_options);
     defer checked.deinit();
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     p.compiled = try compile.run(gpa, &diags, &checked, .{});
     p.story = try .init(p.compiled.graph, .{});
     p.words = try .init(p.compiled.words, .{});
@@ -120,7 +121,7 @@ test "the proof compiles, and 1969, the kitchen of 1985 and the fork are told as
     try std.testing.expect(!try p.played("piano", "You gave up the conservatory for us. You don't get to give her up too."));
     try std.testing.expect(!try p.played("piano", "I'd do it again."));
     try std.testing.expect(!try p.played("piano", "She has your hands, you know. Look at them sometime."));
-    try std.testing.expectEqual(run.Step.end, try p.session.next(flow));
+    try expect.equal(run.Step.end, try p.session.next(flow));
 
     // the listen mechanic goes on to the section its `then` names, where she hid
     const hide = p.story.section(p.story.sectionNamed("hide_1969").?);
@@ -150,7 +151,7 @@ test "the proof compiles, and 1969, the kitchen of 1985 and the fork are told as
     try p.session.choose(flow, 0);
     const board = (try p.session.next(flow)).effects;
     for (board) |e| _ = try facts.apply(p.memory.store(), e);
-    try std.testing.expectEqual(@as(u16, 1), p.memory.get(p.story.factNamed("life").?).one_of); // go
+    try expect.equal(@as(u16, 1), p.memory.get(p.story.factNamed("life").?).one_of); // go
     try p.said("Six things want her today. There is time for four.");
 }
 

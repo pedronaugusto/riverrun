@@ -1,6 +1,7 @@
 //! The run layer's tests: stories built by hand and told step by step.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const facts = @import("../facts.zig");
 const story = @import("../story.zig");
 const Session = @import("Session.zig");
@@ -76,22 +77,22 @@ test "kitchen_1985 is told step by step: lines, choices open and closed, a gathe
     try std.testing.expectEqualStrings("Dad", s.speaker(go.speaker.?).?);
 
     var offered = (try s.next(flow)).choices;
-    try std.testing.expectEqual(@as(usize, 3), offered.len);
+    try expect.equal(@as(usize, 3), offered.len);
     try std.testing.expect(offered[0].open and !offered[1].open and offered[2].open);
     try std.testing.expectEqualStrings("You could still play, Dad.", offered[1].text);
-    try std.testing.expectError(error.AwaitingChoice, s.next(flow));
-    try std.testing.expectError(error.ChoiceClosed, s.choose(flow, 1));
-    try std.testing.expectError(error.NoSuchChoice, s.choose(flow, 3));
+    try expect.failure(error.AwaitingChoice, s.next(flow));
+    try expect.failure(error.ChoiceClosed, s.choose(flow, 1));
+    try expect.failure(error.NoSuchChoice, s.choose(flow, 3));
     try s.choose(flow, 0);
     try t.expectLine(0, "I ran it before you could walk.");
 
     offered = (try s.next(flow)).choices;
-    try std.testing.expectEqual(@as(usize, 2), offered.len);
+    try expect.equal(@as(usize, 2), offered.len);
     try std.testing.expectEqualStrings("Pick up the case.", offered[1].text);
     try s.choose(flow, 1);
     const last = (try s.next(flow)).line;
     try std.testing.expectEqualStrings("Go on. Go.", last.text);
-    try std.testing.expectEqual(@as(usize, 1), last.effects.len);
+    try expect.equal(@as(usize, 1), last.effects.len);
     try std.testing.expect(t.memory.get(t.fact("carried")).set_of.count() == 0);
 
     offered = (try s.next(flow)).choices;
@@ -99,10 +100,10 @@ test "kitchen_1985 is told step by step: lines, choices open and closed, a gathe
     try std.testing.expect(lives.asked > 0);
     try s.choose(flow, 0);
     const board = (try s.next(flow)).effects;
-    try std.testing.expectEqual(@as(u16, 1), board[0].set.value.one_of);
+    try expect.equal(@as(u16, 1), board[0].set.value.one_of);
     try t.expectEnd(0);
     try t.expectEnd(0);
-    try std.testing.expectEqual(@as(i64, 2), t.memory.get(t.fact("visits:kitchen_1985.ask")).int);
+    try expect.equal(@as(i64, 2), t.memory.get(t.fact("visits:kitchen_1985.ask")).int);
 }
 
 test "a choice opens when the facts say so, and a lived life closes the fork" {
@@ -162,9 +163,9 @@ test "an int's change is handed over with its amount worked out" {
     defer t.deinit();
     try t.session.start(.fromRaw(0), t.section("ramen"));
     const said = (try t.session.next(.fromRaw(0))).line;
-    try std.testing.expectEqual(@as(i64, 2), said.effects[0].change.by);
+    try expect.equal(@as(i64, 2), said.effects[0].change.by);
     for (said.effects) |e| _ = try facts.apply(t.memory.store(), e);
-    try std.testing.expectEqual(@as(i64, -3), t.memory.get(t.fact("ryuji_points")).int);
+    try expect.equal(@as(i64, -3), t.memory.get(t.fact("ryuji_points")).int);
 }
 
 // A pool of the wake's night: a plain candidate, one for the front room, one
@@ -267,7 +268,7 @@ test "the same story, facts and choices tell the same way" {
         try t.memory.set(t.story.seed(), .{ .int = 41 });
         for (run) |*c| c.* = (try tellAgain(t, "shuffle"))[0];
     }
-    try std.testing.expectEqualSlices(u8, &said[0], &said[1]);
+    try expect.equalSlices(u8, &said[0], &said[1]);
 }
 
 // A scene that calls an aside and goes on, a scene with choices, and the aside.
@@ -309,7 +310,7 @@ test "a call returns to the step after it, and an interruption to where the flow
     _ = (try s.next(flow)).choices;
     try s.interrupt(flow, t.section("aside"));
     try t.expectLine(0, "two");
-    try std.testing.expectEqual(@as(usize, 1), (try s.next(flow)).choices.len);
+    try expect.equal(@as(usize, 1), (try s.next(flow)).choices.len);
     try s.choose(flow, 0);
     try t.expectLine(0, "done");
 }
@@ -324,9 +325,9 @@ test "two flows tell over the same facts" {
     try t.expectLine(1, "one");
     try t.expectLine(1, "two");
     try t.expectLine(0, "two");
-    try std.testing.expectEqual(@as(i64, 2), t.memory.get(t.fact("visits:aside")).int);
+    try expect.equal(@as(i64, 2), t.memory.get(t.fact("visits:aside")).int);
     try s.stop(.fromRaw(1));
-    try std.testing.expectError(error.FlowNotStarted, s.next(.fromRaw(1)));
+    try expect.failure(error.FlowNotStarted, s.next(.fromRaw(1)));
     try t.expectLine(0, "three");
 }
 
@@ -371,17 +372,17 @@ test "an action with an outcome holds its flow until the host gives the outcome"
     const s = &t.session;
     const flow: Session.FlowId = .fromRaw(0);
     try s.start(flow, t.section("talk"));
-    try std.testing.expectError(error.NoOutcomePending, s.outcome(flow, .{ .one_of = 0 }));
+    try expect.failure(error.NoOutcomePending, s.outcome(flow, .{ .one_of = 0 }));
     try std.testing.expect((try s.next(flow)).effects[0].set.value.boolean);
     const asked = (try s.next(flow)).action;
-    try std.testing.expectEqual(@as(i64, 12), asked.call.args[0].int);
+    try expect.equal(@as(i64, 12), asked.call.args[0].int);
     try std.testing.expect(asked.call.result.?.eql(t.fact("persuaded")));
-    try std.testing.expectError(error.AwaitingOutcome, s.next(flow));
-    try std.testing.expectError(error.WrongKind, s.outcome(flow, .{ .int = 1 }));
+    try expect.failure(error.AwaitingOutcome, s.next(flow));
+    try expect.failure(error.WrongKind, s.outcome(flow, .{ .int = 1 }));
     const answer = (try t.host.perform(asked.call, asked.context)).?;
-    try std.testing.expectEqual(@as(usize, 1), persuader.tried);
+    try expect.equal(@as(usize, 1), persuader.tried);
     try s.outcome(flow, answer);
-    try std.testing.expectEqual(@as(i64, 1), (try s.next(flow)).effects[0].set.value.int);
+    try expect.equal(@as(i64, 1), (try s.next(flow)).effects[0].set.value.int);
     try t.expectLine(0, "She agrees.");
     try t.expectEnd(0);
 }
@@ -421,18 +422,18 @@ test "every bound is a named error" {
     defer t.deinit();
     const s = &t.session;
     const flow: Session.FlowId = .fromRaw(0);
-    try std.testing.expectError(error.TooManyFlows, s.start(.fromRaw(Session.max_flows), t.section("spin")));
-    try std.testing.expectError(error.FlowNotStarted, s.next(.fromRaw(3)));
+    try expect.failure(error.TooManyFlows, s.start(.fromRaw(Session.max_flows), t.section("spin")));
+    try expect.failure(error.FlowNotStarted, s.next(.fromRaw(3)));
     try s.start(flow, t.section("owing"));
-    try std.testing.expectError(error.NoChoicePending, s.choose(flow, 0));
+    try expect.failure(error.NoChoicePending, s.choose(flow, 0));
     try s.start(flow, t.section("deeper"));
-    try std.testing.expectError(error.CallTooDeep, s.next(flow));
+    try expect.failure(error.CallTooDeep, s.next(flow));
     try s.start(flow, t.section("spin"));
     s.options.max_walk = 1000;
-    try std.testing.expectError(error.NoProgress, s.next(flow));
+    try expect.failure(error.NoProgress, s.next(flow));
     try s.start(flow, t.section("owing"));
-    try std.testing.expectError(error.TooManyOutcomes, s.next(flow));
-    try std.testing.expectError(error.PickTooLarge, s.start(flow, t.section("generous")));
+    try expect.failure(error.TooManyOutcomes, s.next(flow));
+    try expect.failure(error.PickTooLarge, s.start(flow, t.section("generous")));
 }
 
 // A conversation in three lines; `before` puts a line ahead of them, `rename` moves the section.
@@ -458,7 +459,7 @@ test "where the flows are survives a recompiled story, found by line id" {
         try t.session.stop(.fromRaw(0));
         const report = try t.session.restoreCursors(gpa, same);
         try std.testing.expect(report.same_story);
-        try std.testing.expectEqual(@as(u8, 0), report.moved);
+        try expect.equal(@as(u8, 0), report.moved);
         try t.expectLine(0, "B.");
         try t.session.start(.fromRaw(0), t.section("talk"));
         try t.expectLine(0, "A.");
@@ -471,15 +472,15 @@ test "where the flows are survives a recompiled story, found by line id" {
     const report = try moved.session.restoreCursors(gpa, saved);
     try std.testing.expect(!report.same_story);
     // where the flow goes on, and the line it holds: each found again by its id
-    try std.testing.expectEqual(@as(u8, 2), report.moved);
+    try expect.equal(@as(u8, 2), report.moved);
     try moved.expectLine(0, "B.");
     try moved.expectLine(0, "C.");
 
     const gone = try Told.plain(gpa, try conversation(false, "elsewhere"));
     defer gone.deinit();
-    try std.testing.expectEqual(@as(u8, 1), (try gone.session.restoreCursors(gpa, saved)).lost);
-    try std.testing.expectError(error.FlowNotStarted, gone.session.next(.fromRaw(0)));
-    try std.testing.expectError(error.BadCursors, gone.session.restoreCursors(gpa, saved[0 .. saved.len - 1]));
+    try expect.equal(@as(u8, 1), (try gone.session.restoreCursors(gpa, saved)).lost);
+    try expect.failure(error.FlowNotStarted, gone.session.next(.fromRaw(0)));
+    try expect.failure(error.BadCursors, gone.session.restoreCursors(gpa, saved[0 .. saved.len - 1]));
 }
 
 // A count said in a sequence, with the hour and an effect, and what a recompile may change of it.
@@ -524,7 +525,7 @@ test "a line held when the flows are saved is held again once restored, worded a
         const again = (try s.held(flow)).?;
         try std.testing.expectEqualStrings("One, at 0.", again.text);
         try std.testing.expect(again.id.eql(said.id) and again.section.eql(t.section("hide")));
-        try std.testing.expectEqual(@as(i64, 1), again.effects[0].change.by);
+        try expect.equal(@as(i64, 1), again.effects[0].change.by);
         const bytes = try s.saveCursors(gpa);
         errdefer gpa.free(bytes);
         try t.expectLine(0, "Found.");
@@ -532,7 +533,7 @@ test "a line held when the flows are saved is held again once restored, worded a
         try std.testing.expect(try s.held(flow) == null);
         // restored: the line in hand again, and the flow going on after it as it did
         const report = try s.restoreCursors(gpa, bytes);
-        try std.testing.expectEqual(@as(u8, 0), report.moved + report.released);
+        try expect.equal(@as(u8, 0), report.moved + report.released);
         try std.testing.expectEqualStrings("One, at 0.", (try s.held(flow)).?.text);
         try t.expectLine(0, "Found.");
         try std.testing.expectEqualStrings("Found.", (try s.held(flow)).?.text);
@@ -545,14 +546,14 @@ test "a line held when the flows are saved is held again once restored, worded a
     // under a story recompiled with a line before it, the line is found by its id and worded as it was
     const moved = try Told.plain(gpa, try counting(.{ .before = true }));
     defer moved.deinit();
-    try std.testing.expectEqual(@as(u8, 2), (try moved.session.restoreCursors(gpa, saved)).moved);
+    try expect.equal(@as(u8, 2), (try moved.session.restoreCursors(gpa, saved)).moved);
     try std.testing.expectEqualStrings("One, at 0.", (try moved.session.held(flow)).?.text);
     try moved.expectLine(0, "Found.");
 
     // under one where the line is gone, the flow goes on from where it was, holding nothing
     const gone = try Told.plain(gpa, try counting(.{ .id = "counted" }));
     defer gone.deinit();
-    try std.testing.expectEqual(@as(u8, 1), (try gone.session.restoreCursors(gpa, saved)).released);
+    try expect.equal(@as(u8, 1), (try gone.session.restoreCursors(gpa, saved)).released);
     try std.testing.expect(try gone.session.held(flow) == null);
     try gone.expectLine(0, "Found.");
 
@@ -627,7 +628,7 @@ test "a host binds every extern by name and signature, or says what it lacks" {
     var problems: std.ArrayList(run_host.Problem) = .empty;
     defer problems.deinit(gpa);
     var lives: testing.Lives = .{};
-    try std.testing.expectError(error.UnboundExtern, run_host.Host.bind(gpa, &s, &lives, .{}, &problems));
+    try expect.failure(error.UnboundExtern, run_host.Host.bind(gpa, &s, &lives, .{}, &problems));
     try std.testing.expectEqualStrings("lived", problems.items[0].name);
     problems.clearRetainingCapacity();
     const Wrong = struct {
@@ -635,8 +636,8 @@ test "a host binds every extern by name and signature, or says what it lacks" {
             return false;
         }
     };
-    try std.testing.expectError(error.MismatchedExtern, run_host.Host.bind(gpa, &s, &lives, .{ .lived = Wrong.lived }, &problems));
-    try std.testing.expectEqual(@as(@TypeOf(problems.items[0].why), .mismatched), problems.items[0].why);
+    try expect.failure(error.MismatchedExtern, run_host.Host.bind(gpa, &s, &lives, .{ .lived = Wrong.lived }, &problems));
+    try expect.equal(@as(@TypeOf(problems.items[0].why), .mismatched), problems.items[0].why);
     var host = try run_host.Host.bind(gpa, &s, &lives, testing.Lives.impls, null);
     defer host.deinit();
     try std.testing.expect(host.serves(&s));
@@ -646,7 +647,7 @@ test "a host binds every extern by name and signature, or says what it lacks" {
     defer arena.deinit();
     var memory: facts.Memory = try .init(gpa, try s.schema(arena.allocator()));
     defer memory.deinit();
-    try std.testing.expectError(error.HostNotBound, Session.init(gpa, &s, &words, memory.store(), &run_host.Host.none, .{}));
+    try expect.failure(error.HostNotBound, Session.init(gpa, &s, &words, memory.store(), &run_host.Host.none, .{}));
 }
 
 test "a query is told which flow asked and whose facts it is about" {
@@ -661,8 +662,8 @@ test "a query is told which flow asked and whose facts it is about" {
     try t.memory.set(t.fact("carried"), .{ .set_of = carried });
     try s.start(flow, t.section("fork_1985"));
     _ = (try s.next(flow)).choices;
-    try std.testing.expectEqual(@as(u8, 5), lives.flow);
-    try std.testing.expectEqual(@as(u64, 77), lives.owner);
+    try expect.equal(@as(u8, 5), lives.flow);
+    try expect.equal(@as(u64, 77), lives.owner);
 }
 
 test "the things a story names are resolved to the host's handles once, at load" {
@@ -678,10 +679,10 @@ test "the things a story names are resolved to the host's handles once, at load"
     const resolver: run_host.Resolver = .{ .user = null, .resolve = Items.resolve };
     var problems: std.ArrayList(run_host.Problem) = .empty;
     defer problems.deinit(gpa);
-    try std.testing.expectError(error.UnknownRef, host.resolve(gpa, &.{ .{ .kind = "item_kind", .id = "wolf_pelt" }, .{ .kind = "item_kind", .id = "bear_pelt" } }, resolver, &problems));
+    try expect.failure(error.UnknownRef, host.resolve(gpa, &.{ .{ .kind = "item_kind", .id = "wolf_pelt" }, .{ .kind = "item_kind", .id = "bear_pelt" } }, resolver, &problems));
     try std.testing.expectEqualStrings("bear_pelt", problems.items[0].name);
     try host.resolve(gpa, &.{.{ .kind = "item_kind", .id = "wolf_pelt" }}, resolver, null);
-    try std.testing.expectEqual(@as(u64, 0xBEEF), host.refs[0]);
+    try expect.equal(@as(u64, 0xBEEF), host.refs[0]);
 }
 
 test "a story's things are resolved once, compared as handles, and saved by their ids" {
@@ -753,7 +754,7 @@ test "a builtin is answered by the package that owns it, and nothing else" {
     const t = try Told.plain(gpa, try testing.finish(&b, gpa));
     defer t.deinit();
     try t.session.start(.fromRaw(0), t.section("journal"));
-    try std.testing.expectError(error.NoBuiltins, t.session.next(.fromRaw(0)));
+    try expect.failure(error.NoBuiltins, t.session.next(.fromRaw(0)));
     t.session.options.builtins = .{ .user = &cairn, .call = Cairn.call };
     try t.session.start(.fromRaw(0), t.section("journal"));
     try t.expectLine(0, "Too late.");

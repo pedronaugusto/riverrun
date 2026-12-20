@@ -6,6 +6,7 @@
 //! and `\#` are the marks themselves.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const ast = @import("ast.zig");
 const source = @import("source.zig");
 const expr = @import("expr.zig");
@@ -227,7 +228,7 @@ test "text holds literals, values and words chosen by a condition" {
     var diags: source.Diagnostics = .{};
     defer diags.deinit(std.testing.allocator);
     const t = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Frank died at {dies_at}. { life = go: You came all this way. | You came. }", .at = 0 });
-    try std.testing.expectEqual(@as(usize, 4), t.len);
+    try expect.equal(@as(usize, 4), t.len);
     try std.testing.expectEqualStrings("Frank died at ", t[0].kind.literal);
     try std.testing.expectEqualStrings("dies_at", t[1].kind.value.kind.name);
     try std.testing.expectEqualStrings("You came all this way.", t[3].kind.choose.then[0].kind.literal);
@@ -242,10 +243,10 @@ test "braces nest as deep as a template's branches, and one past is refused wher
     defer diags.deinit(gpa);
     var deep: std.ArrayList(u8) = .empty;
     for (0..100_000) |_| try deep.appendSlice(arena.allocator(), "{seq: a | ");
-    try std.testing.expectError(error.Invalid, parse(arena.allocator(), gpa, &diags, 0, .{ .text = deep.items, .at = 0 }));
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 10 * max_nesting, .end = 10 * max_nesting + 1 }, diags.list.items[0].span);
+    try expect.failure(error.Invalid, parse(arena.allocator(), gpa, &diags, 0, .{ .text = deep.items, .at = 0 }));
+    try expect.equal(source.Span{ .file = 0, .start = 10 * max_nesting, .end = 10 * max_nesting + 1 }, diags.list.items[0].span);
     _ = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{seq: {seq: {seq: a | b} | c} | \\{ d}", .at = 0 });
-    try std.testing.expectEqual(@as(usize, 1), diags.list.items.len);
+    try expect.equal(@as(usize, 1), diags.list.items.len);
 }
 
 test "alternatives hold their options, braces nesting inside them" {
@@ -254,10 +255,10 @@ test "alternatives hold their options, braces nesting inside them" {
     var diags: source.Diagnostics = .{};
     defer diags.deinit(std.testing.allocator);
     const t = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Margaret {cycle: counts | hums | counts {hour}} again.", .at = 0 });
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     const alt = t[1].kind.alternatives;
-    try std.testing.expectEqual(ast.Alternatives.cycle, alt.kind);
-    try std.testing.expectEqual(@as(usize, 3), alt.options.len);
+    try expect.equal(ast.Alternatives.cycle, alt.kind);
+    try expect.equal(@as(usize, 3), alt.options.len);
     try std.testing.expectEqualStrings("hums", alt.options[1][0].kind.literal);
     try std.testing.expectEqualStrings("hour", alt.options[2][1].kind.value.kind.name);
 }
@@ -268,10 +269,10 @@ test "a selection labels its branches by category" {
     var diags: source.Diagnostics = .{};
     defer diags.deinit(std.testing.allocator);
     const t = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "{count(pelt) as one: a pelt | other: {count(pelt)} pelts} left.", .at = 0 });
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
     const sel = t[0].kind.select;
     try std.testing.expectEqualStrings("count", sel.operand.kind.call.name.text);
-    try std.testing.expectEqual(@as(usize, 2), sel.branches.len);
+    try expect.equal(@as(usize, 2), sel.branches.len);
     try std.testing.expectEqualStrings("other", sel.branches[1].label.text);
     try std.testing.expectEqualStrings(" pelts", sel.branches[1].text[1].kind.literal);
 }
@@ -281,8 +282,8 @@ test "an unclosed brace is reported" {
     defer arena.deinit();
     var diags: source.Diagnostics = .{};
     defer diags.deinit(std.testing.allocator);
-    try std.testing.expectError(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "She {waits", .at = 0 }));
-    try std.testing.expectEqual(@as(usize, 1), diags.errors());
+    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "She {waits", .at = 0 }));
+    try expect.equal(@as(usize, 1), diags.errors());
 }
 
 test "any bytes are read or refused, never crash" {
@@ -310,12 +311,12 @@ test "the marks a writer escapes are words, and the first syntax's are refused" 
     defer diags.deinit(std.testing.allocator);
     const t = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "\\[sic\\] \\{x\\} Room \\# 4 \\^k1", .at = 0 });
     try std.testing.expectEqualStrings("[sic] {x} Room # 4 ^k1", t[0].kind.literal);
-    try std.testing.expectError(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Go.   # pause 0.3", .at = 0 }));
+    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Go.   # pause 0.3", .at = 0 }));
     try std.testing.expectEqualStrings("`#` tags are gone: write `[key value]` on a row under the line, or `\\#` for the mark", diags.list.items[0].message);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 6, .end = 7 }, diags.list.items[0].span);
-    try std.testing.expectError(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "{n -> one: a | other: b}", .at = 0 }));
+    try expect.equal(source.Span{ .file = 0, .start = 6, .end = 7 }, diags.list.items[0].span);
+    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "{n -> one: a | other: b}", .at = 0 }));
     try std.testing.expectEqualStrings("a selection is `{n as one: … | other: …}`: `as`, not `->`", diags.list.items[1].message);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 3, .end = 5 }, diags.list.items[1].span);
+    try expect.equal(source.Span{ .file = 0, .start = 3, .end = 5 }, diags.list.items[1].span);
     // `#` that no tag could start is a word
     const hash = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "#1 fan", .at = 0 });
     try std.testing.expectEqualStrings("#1 fan", hash[0].kind.literal);

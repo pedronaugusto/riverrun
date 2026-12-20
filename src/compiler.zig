@@ -5,6 +5,7 @@
 //! on the `riverrun` module, the runtime, and adds what only building needs.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 
 pub const syntax = @import("syntax.zig");
 pub const check = @import("check.zig");
@@ -249,7 +250,7 @@ test "a vocabulary of many keys joins: every pair is compared within the quota" 
         pub const options: check.Options = .{ .schema = &many };
     };
     const v = comptime join(Vocabulary);
-    try std.testing.expectEqual(@as(usize, 80), v.options.schema.?.keys.len);
+    try expect.equal(@as(usize, 80), v.options.schema.?.keys.len);
 }
 
 test "a vocabulary's packages are joined after the host's own" {
@@ -266,7 +267,7 @@ test "a vocabulary's packages are joined after the host's own" {
         }};
     };
     const v = comptime join(Vocabulary);
-    try std.testing.expectEqual(@as(usize, 2), v.options.schema.?.keys.len);
+    try expect.equal(@as(usize, 2), v.options.schema.?.keys.len);
     try std.testing.expect(v.options.schema.?.find("every", .part) == .found);
     try std.testing.expect(v.options.schema.?.find("phone", .section) == .found);
     try std.testing.expectEqualStrings("calendar", v.options.kinds[0].name);

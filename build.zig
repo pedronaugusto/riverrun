@@ -723,6 +723,7 @@ fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
             .imports = &.{
                 .{ .name = "riverrun", .module = b.dependency("riverrun", .{ .target = target, .optimize = optimize }).module("riverrun") },
                 .{ .name = "story", .module = sample.module },
+                .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown") },
             },
         }),
     });

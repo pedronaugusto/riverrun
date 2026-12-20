@@ -2,6 +2,7 @@
 //! game is given, in order, and what it gives back, pinned.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const river = @import("riverrun-compiler");
 const Manuscript = @import("Manuscript.zig");
 const walk = @import("walk.zig");
@@ -74,7 +75,7 @@ fn expectPlayed(with: river.Joined, story: []const u8, rows: []const []const u8,
         std.debug.print("--- got\n{s}", .{p.text});
         return e;
     };
-    try std.testing.expectEqual(ending, p.ending);
+    try expect.equal(ending, p.ending);
 }
 
 const Plain = struct {
@@ -279,7 +280,7 @@ test "a clock only moves on: setting one is refused, naming how it is moved in a
         \\  -> end
     }}, .{}, &.{":set hour = 3"});
     defer p.deinit();
-    try std.testing.expectEqual(script.Ending.refused, p.ending);
+    try expect.equal(script.Ending.refused, p.ending);
     try std.testing.expect(std.mem.endsWith(u8, p.text, "error: `hour` is a clock, which only moves on: wait (`:wait N` in a play, `--wait N` before it starts)\n"));
 }
 
@@ -293,10 +294,10 @@ test "a thing of a kind the vocabulary lists is one of those it lists: a name it
     ;
     var held = try played(plain, &.{.{ .path = "story.river", .text = story }}, .{ .things = true }, &.{":set given = letter"});
     defer held.deinit();
-    try std.testing.expectEqual(script.Ending.waiting, held.ending);
+    try expect.equal(script.Ending.waiting, held.ending);
     var refused = try played(plain, &.{.{ .path = "story.river", .text = story }}, .{ .things = true }, &.{":set given = ring"});
     defer refused.deinit();
-    try std.testing.expectEqual(script.Ending.refused, refused.ending);
+    try expect.equal(script.Ending.refused, refused.ending);
     try std.testing.expect(std.mem.endsWith(u8, refused.text, "error: the game has no item called `ring`\n"));
 }
 
@@ -398,7 +399,7 @@ test "the proof, played by a fixed script with a fact the game set at the start,
         std.debug.print("--- got\n{s}", .{p.text});
         return e;
     };
-    try std.testing.expectEqual(script.Ending.ended, p.ending);
+    try expect.equal(script.Ending.ended, p.ending);
 }
 
 /// A story loaded and played through the session's own calls, for what a transcript cannot show.
@@ -447,7 +448,7 @@ test "a line's effects are applied when it is delivered, once the next thing is 
     try std.testing.expect(!(try l.fact("met")).boolean);
     try std.testing.expect((try l.play.next()).? == .end);
     try std.testing.expect((try l.fact("met")).boolean);
-    try std.testing.expectEqual(Play.Waiting.end, l.play.waitingFor().?);
+    try expect.equal(Play.Waiting.end, l.play.waitingFor().?);
 }
 
 test "a closed choice is shown closed and cannot be taken; a choice not offered is refused by its number" {
@@ -634,7 +635,7 @@ test "a run-time error is the story's, said where it is written, and the play st
 test "a story that says something forever without waiting is stopped, named, with the sections it goes round, where it goes round" {
     var p = try played(plain, &.{.{ .path = "story.river", .text = "== start\nOnce.\n-> a\n== a\nAgain.\n-> b\n== b\nAnd again.\n-> a\n" }}, .{}, &.{});
     defer p.deinit();
-    try std.testing.expectEqual(script.Ending.stopped, p.ending);
+    try expect.equal(script.Ending.stopped, p.ending);
     const last = p.text[std.mem.findScalarLast(u8, p.text[0 .. p.text.len - 1], '\n').? + 1 ..];
     try std.testing.expectEqualStrings("story.river:6:1-6:5: error: the story went on without waiting for the player: a loop that says something each time round: it keeps coming back to `a`, `b` (Endless)\n", last);
 }
@@ -786,7 +787,7 @@ test "a package's command that does not fit is refused in words a writer acts on
     for (refusals) |r| {
         var p = try played(stalled, &.{.{ .path = "story.river", .text = market }}, .{}, r[0]);
         defer p.deinit();
-        try std.testing.expectEqual(script.Ending.refused, p.ending);
+        try expect.equal(script.Ending.refused, p.ending);
         const last = p.text[std.mem.findScalarLast(u8, p.text[0 .. p.text.len - 1], '\n').? + 1 ..];
         const message = last[(std.mem.find(u8, last, "error: ") orelse return error.TestUnexpectedResult) + 7 .. last.len - 1];
         std.testing.expectEqualStrings(r[1], message) catch |e| {
@@ -1242,7 +1243,7 @@ test "going back one input then giving it again tells what giving it once told, 
                 if (i != j) continue;
                 // back: what the row before it told, told again
                 var w: std.Io.Writer.Allocating = .init(a);
-                try std.testing.expectEqual(script.Took.taken, try script.one(a, &w.writer, &t, &p, ":back", true));
+                try expect.equal(script.Took.taken, try script.one(a, &w.writer, &t, &p, ":back", true));
                 // the row before's own echo is not told again: what it told is
                 const before = if (i == 0) first.items[0] else first.items[i][(std.mem.findScalar(u8, first.items[i], '\n') orelse 0) + 1 ..];
                 try std.testing.expectEqualStrings(try std.mem.concat(a, u8, &.{ "> :back\n", before }), w.written());
@@ -1260,7 +1261,7 @@ test "going back one input then giving it again tells what giving it once told, 
 
         fn rowTold(a: std.mem.Allocator, t: *const transcript.Transcript, p: *Play, row: []const u8) ![]const u8 {
             var w: std.Io.Writer.Allocating = .init(a);
-            try std.testing.expectEqual(script.Took.taken, try script.one(a, &w.writer, t, p, row, true));
+            try expect.equal(script.Took.taken, try script.one(a, &w.writer, t, p, row, true));
             return w.written();
         }
 
@@ -1332,7 +1333,7 @@ test "a run-time error is placed at the effect that met it, wherever that effect
             try text.appendSlice(a, if (where == .rule) "\n" else "\n-> end\n");
             var p = try played(plain, &.{.{ .path = "story.river", .text = text.items }}, .{}, &.{});
             defer p.deinit();
-            try std.testing.expectEqual(script.Ending.stopped, p.ending);
+            try expect.equal(script.Ending.stopped, p.ending);
             const last = p.text[std.mem.findScalarLast(u8, p.text[0 .. p.text.len - 1], '\n').? + 1 ..];
             const expected = try a.print("story.river:{d}:{d}-{d}:{d}: error:", .{ want.?[0], want.?[1], want.?[0], want.?[1] + 10 });
             std.testing.expect(std.mem.startsWith(u8, last, expected)) catch |e| {
@@ -1372,7 +1373,7 @@ test "rules that keep asking the game an outcome that sets them off again are st
         }
     };
     const told = try walk.walk(gpa, &loaded, .{ .sections = 1 }, .{ .ctx = null, .pick = Never.pick });
-    try std.testing.expectEqual(@as(u32, 1), told.stopped);
+    try expect.equal(@as(u32, 1), told.stopped);
     var p: Play = undefined;
     try p.init(gpa, &loaded, .{ .start = loaded.story.sectionNamed("a").? });
     defer p.deinit();
@@ -1382,6 +1383,6 @@ test "rules that keep asking the game an outcome that sets them off again are st
         if (p.waitingFor().? != .outcome) break;
         try p.give(.{ .outcome = .{ .value = .{ .boolean = false } } });
     }
-    try std.testing.expectEqual(Play.Waiting.stopped, p.waitingFor().?);
+    try expect.equal(Play.Waiting.stopped, p.waitingFor().?);
     try std.testing.expect(given < 100);
 }

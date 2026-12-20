@@ -2,7 +2,7 @@
 //! takes, measured by grapheme cluster as xenoglyph counts them, so a wide
 //! character is two and an accent none.
 
-const std = @import("std");
+const expect = @import("shakedown").expect;
 const xenoglyph = @import("xenoglyph");
 const syntax = @import("../syntax.zig");
 const Checker = @import("Checker.zig");
@@ -44,6 +44,6 @@ test "width counts columns, not bytes" {
         .{ .span = .none, .kind = .{ .value = .{ .span = .none, .kind = .{ .name = "dies_at" } } } },
         .{ .span = .none, .kind = .{ .literal = " 日本" } },
     };
-    try std.testing.expectEqual(@as(usize, 10), measure(text, null));
-    try std.testing.expectEqual(@as(usize, 18), measure(text, 8));
+    try expect.equal(@as(usize, 10), measure(text, null));
+    try expect.equal(@as(usize, 18), measure(text, 8));
 }

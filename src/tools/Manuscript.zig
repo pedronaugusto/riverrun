@@ -5,6 +5,7 @@
 //! story that checks here builds there.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const river = @import("riverrun-compiler");
 
@@ -99,7 +100,7 @@ test "a story is read, checked and compiled as one, and refused with every reaso
         var m, var out = try build(gpa, &.{ .{ .path = "a.river", .text = "== a\n-> b\n" }, .{ .path = "b.river", .text = "== b\nGo.\n-> end\n" } }, joined, .development);
         defer m.deinit();
         defer if (out) |*o| o.deinit(gpa);
-        try std.testing.expectEqual(@as(usize, 0), m.errors());
+        try expect.equal(@as(usize, 0), m.errors());
         try std.testing.expect(out != null);
     }
     {

@@ -11,6 +11,7 @@
 //! `_` and `-`, the last of a row's words, after a space.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const source = @import("source.zig");
 const ast = @import("ast.zig");
 const aegis = @import("aegis");
@@ -177,29 +178,29 @@ test "a line loses its comment and keeps its id apart; its row keeps both" {
         "  [carried += play]   // the memory\n" ++
         "  [line \"the city // whoever she'd be\"] // why";
     const s = try split(arena.allocator(), gpa, &diags, 0, text);
-    try std.testing.expectEqual(@as(usize, 6), s.rows.len);
-    try std.testing.expectEqual(@as(usize, 4), s.lines.len);
+    try expect.equal(@as(usize, 6), s.rows.len);
+    try expect.equal(@as(usize, 4), s.lines.len);
     try std.testing.expectEqualStrings("== hide_1969", s.lines[0].text.text);
     try std.testing.expectEqualStrings("MUM: You could still play, Frank.", s.lines[1].text.text);
     try std.testing.expectEqualStrings("^k7f3a2", s.lines[1].id.text);
-    try std.testing.expectEqual(@as(u32, 13 + 13 + 36), s.lines[1].id.at);
-    try std.testing.expectEqual(@as(u32, 2), s.lines[2].indent);
+    try expect.equal(@as(u32, 13 + 13 + 36), s.lines[1].id.at);
+    try expect.equal(@as(u32, 2), s.lines[2].indent);
     try std.testing.expectEqualStrings("[carried += play]", s.lines[2].text.text);
     try std.testing.expectEqualStrings("[line \"the city // whoever she'd be\"]", s.lines[3].text.text);
     // the rows keep the comments, the blank row, the spaces and the line endings
     try std.testing.expectEqualStrings("// a comment", s.rows[0].comment);
-    try std.testing.expectEqual(@as(u32, 2), s.rows[2].trailing);
-    try std.testing.expectEqual(ast.Row.Ending.crlf, s.rows[2].ending);
-    try std.testing.expectEqual(@as(u32, 0), s.rows[3].len() - 1);
-    try std.testing.expectEqual(@as(u32, 3), s.rows[4].before_comment);
+    try expect.equal(@as(u32, 2), s.rows[2].trailing);
+    try expect.equal(ast.Row.Ending.crlf, s.rows[2].ending);
+    try expect.equal(@as(u32, 0), s.rows[3].len() - 1);
+    try expect.equal(@as(u32, 3), s.rows[4].before_comment);
     try std.testing.expectEqualStrings("// why", s.rows[5].comment);
-    try std.testing.expectEqual(ast.Row.Ending.none, s.rows[5].ending);
-    try std.testing.expectEqual(@as(usize, 0), diags.list.items.len);
+    try expect.equal(ast.Row.Ending.none, s.rows[5].ending);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
 }
 
 test "words that only look like an id are words" {
-    for ([_][]const u8{ "Smile ^_^", "x\\^k1", "^", "a ^ b" }) |words| try std.testing.expectEqual(@as(?usize, null), idAt(words));
-    try std.testing.expectEqual(@as(?usize, 0), idAt("^k1"));
+    for ([_][]const u8{ "Smile ^_^", "x\\^k1", "^", "a ^ b" }) |words| try expect.equal(@as(?usize, null), idAt(words));
+    try expect.equal(@as(?usize, 0), idAt("^k1"));
 }
 
 test "tabs are refused" {
@@ -209,7 +210,7 @@ test "tabs are refused" {
     var diags: source.Diagnostics = .{};
     defer diags.deinit(gpa);
     _ = try split(arena.allocator(), gpa, &diags, 0, "\tDAD: Go.");
-    try std.testing.expectEqual(@as(usize, 1), diags.errors());
+    try expect.equal(@as(usize, 1), diags.errors());
 }
 
 test "a control character is reported over its bytes, and its row kept" {
@@ -220,11 +221,11 @@ test "a control character is reported over its bytes, and its row kept" {
     defer diags.deinit(gpa);
     const text = "DAD: Go.\rNow.\nMUM:\x00 x\tthen \u{85}.\r\n";
     const s = try split(arena.allocator(), gpa, &diags, 0, text);
-    try std.testing.expectEqual(@as(usize, 2), s.rows.len);
-    try std.testing.expectEqual(@as(usize, 3), diags.errors());
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 8, .end = 9 }, diags.list.items[0].span);
+    try expect.equal(@as(usize, 2), s.rows.len);
+    try expect.equal(@as(usize, 3), diags.errors());
+    try expect.equal(source.Span{ .file = 0, .start = 8, .end = 9 }, diags.list.items[0].span);
     try std.testing.expectEqualStrings("a control character, U+000D, cannot stand in a story", diags.list.items[0].message);
-    try std.testing.expectEqual(source.Span{ .file = 0, .start = 18, .end = 19 }, diags.list.items[1].span);
+    try expect.equal(source.Span{ .file = 0, .start = 18, .end = 19 }, diags.list.items[1].span);
     try std.testing.expectEqualStrings("a control character, U+0085, cannot stand in a story", diags.list.items[2].message);
     try std.testing.expectEqualStrings("DAD: Go.\rNow.", s.rows[0].text);
 }
