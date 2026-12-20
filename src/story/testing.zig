@@ -121,8 +121,8 @@ pub fn kitchen(gpa: std.mem.Allocator) !Built {
 fn define(b: *Builder, given: *std.ArrayList(model.Node), id: ?model.NodeId, n: model.Node) !model.NodeId {
     const at = id orelse try b.reserve();
     b.define(at, n);
-    const index: usize = at.raw(); // the step's place in `given`
-    if (index >= given.items.len) try given.appendNTimes(b.gpa, .{ .step = .end }, index + 1 - given.items.len);
-    given.items[index] = n;
+    // `given` holds a step for every node the builder has, `.end` until one is given.
+    if (given.items.len < b.nodes.items.len) try given.appendNTimes(b.gpa, .{ .step = .end }, b.nodes.items.len - given.items.len);
+    given.items[at.raw()] = n;
     return at;
 }
