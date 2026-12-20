@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - The checker warns of narration that reads like a line: its first words a speaker's id, name or an extra's words,
