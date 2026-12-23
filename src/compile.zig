@@ -102,7 +102,10 @@ fn build(c: *Compiler, options: Options) Error!Compiled {
     b.version = std.math.cast(u16, c.checked.version) orelse return error.TooLarge;
     try declare.run(c);
     for (0..c.checked.files.len) |f| try file(c, @intCast(f)); // safe: a FileId numbers the files
-    for (options.passes) |p| try pass(c, p);
+    for (options.passes) |p| {
+        c.at = .none;
+        try pass(c, p);
+    }
     c.at = .none;
     const graph = try b.bytes(c.gpa);
     errdefer c.gpa.free(graph);
@@ -113,12 +116,16 @@ fn build(c: *Compiler, options: Options) Error!Compiled {
 }
 
 // A package's pass, which never fails silently: an error it reports refuses the story, and a failure it does not
-// explain is reported by its name.
+// explain is reported by its name, at what of the story the pass was compiling (`at`), if it said.
 fn pass(c: *Compiler, p: Pass) Error!void {
     const before = c.diags.errors();
     p.run(p.user, c) catch |e| {
-        if (e == error.PassFailed and c.diags.errors() == before) try c.err(.none, "`{s}`'s pass failed and said nothing of why", .{p.name});
-        return e;
+        if (e == error.OutOfMemory) return error.OutOfMemory;
+        if (c.diags.errors() == before) switch (e) {
+            error.PassFailed => try c.err(c.at, "`{s}`'s pass failed and said nothing of why", .{p.name}),
+            else => |limit| try c.err(c.at, "a compiled story cannot hold what `{s}`'s pass adds to it: {t}", .{ p.name, limit }),
+        };
+        return error.PassFailed;
     };
     if (c.diags.errors() > before) return error.PassFailed;
 }

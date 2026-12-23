@@ -392,7 +392,7 @@ test "a registered kind's builtin is compiled for its package, and its pass adds
     try expect.equal(story.Section.Kind.other, s.section(s.sectionNamed("pelts.late").?).kind);
 }
 
-test "a pass that refuses the story says where, and one that fails saying nothing is named" {
+test "a pass that refuses the story says where, and one that fails saying nothing, or adds what no story holds, is named" {
     const Passes = struct {
         fn refuse(_: ?*anyopaque, c: *compile.Compiler) compile.Compiler.Error!void {
             const s = c.checked.sections[c.checked.section("pelts").?.raw()];
@@ -401,6 +401,9 @@ test "a pass that refuses the story says where, and one that fails saying nothin
         fn silent(_: ?*anyopaque, _: *compile.Compiler) compile.Compiler.Error!void {
             return error.PassFailed;
         }
+        fn overlong(_: ?*anyopaque, c: *compile.Compiler) compile.Compiler.Error!void {
+            try c.b.block(&@as([300]u8, @splat('a')), 1, "stages");
+        }
     };
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
@@ -408,6 +411,7 @@ test "a pass that refuses the story says where, and one that fails saying nothin
     const cases = .{
         .{ Passes.refuse, 1, "`pelts` has no stage" },
         .{ Passes.silent, 0, "`cairn`'s pass failed and said nothing of why" },
+        .{ Passes.overlong, 0, "a compiled story cannot hold what `cairn`'s pass adds to it: NameTooLong" },
     };
     inline for (cases) |case| {
         var diags: syntax.Diagnostics = .{};
