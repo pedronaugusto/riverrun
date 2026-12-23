@@ -438,3 +438,38 @@ test "since_changed goes on from where a save left it, restored under a live wat
     _ = try facts.snapshot.read(&f.memory, f.arena.allocator(), scopes[1], f.story.hash(), saved[1].written());
     try std.testing.expect((try w.step())[0].holds);
 }
+
+test "a condition that reads one key, and asks one stamp, several times over is taken out whole" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const person = try b.refKind("person");
+    const seen = try b.fact(.{ .name = "seen", .scope = world, .kind = .boolean, .key = .{ .ref = person } });
+    const count = try b.externFn("count", &.{.{ .kind = .int }}, .{ .kind = .int }, false);
+    try b.stamp(count, "stock", 1);
+    const three = try b.int(3);
+    const read = [_]Term{ .of(.this, person.raw()), .of(.keyed, seen.raw()) };
+    const asked = [_]Term{ .of(.int, three), .of(.query, count.raw()), .of(.int, three), .of(.ge, 0) };
+    const either = [_]Term{.of(.@"or", 0)};
+    const when = try b.expr(&(read ++ read ++ either ++ read ++ either ++ asked ++ either ++ asked ++ either ++ asked ++ either));
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var stock: Stock = .{};
+    f.host = try .bind(gpa, &f.story, &stock, .{ .count = Stock.count }, null);
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer w.deinit();
+    var ids: [3]Watch.CondId = undefined;
+    for (&ids, 0..) |*id, i| id.* = try w.add(when, @intCast(i), .{ .this = 7 }); // safe: a few
+    _ = try w.step();
+    try w.remove(ids[0]);
+    // the rest are filed where they were, by the key and by the stamp
+    try f.memory.setKey(seen, 7, .{ .boolean = true });
+    try expect.equal(@as(usize, 2), (try w.step()).len);
+    try w.bump("stock", &.{.{ .int = 3 }});
+    try expect.equal(@as(usize, 2), (try w.step()).len);
+    try w.remove(ids[2]);
+    try w.remove(ids[1]);
+    try f.memory.setKey(seen, 7, .{ .boolean = false });
+    try expect.equal(@as(usize, 0), (try w.step()).len);
+}

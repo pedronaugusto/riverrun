@@ -94,7 +94,7 @@ const Cond = struct {
     live: bool = true,
 };
 
-// One list a condition is filed in, and its place there, so a removal takes it out at once.
+// One list a condition is filed in, each once, and its place there, so a removal takes it out at once.
 const Filed = struct {
     in: union(enum) { fact: FactId, key: FactKey, stamp: StampKey },
     pos: u32,
@@ -260,7 +260,7 @@ pub fn add(w: *Watch, terms: Range, user: u32, f: For) Error!CondId {
     }
     var c: Cond = .{ .terms = terms, .user = user, .this = f.this };
     errdefer {
-        w.unfile(id, &c);
+        w.unfile(&c);
         release(w.gpa, &c);
     }
     c.roles = try w.gpa.dupe(run.Role, f.roles);
@@ -281,16 +281,16 @@ pub fn remove(w: *Watch, cond: CondId) error{OutOfMemory}!void {
     const c = &w.conds.items[id];
     aegis.assert.invariant(c.live, "the condition is added and not yet removed");
     try w.free.ensureUnusedCapacity(w.gpa, 1);
-    w.unfile(id, c);
+    w.unfile(c);
     release(w.gpa, c);
     c.* = .{ .terms = .empty, .user = 0, .this = facts.Value.no_ref, .live = false };
     w.marked.unset(id);
     w.free.appendAssumeCapacity(id);
 }
 
-// Takes condition `id` out of every list it is filed in, each at its place, and its heaps' slots back. A list left
+// Takes the condition out of every list it is filed in, each at its place, and its heaps' slots back. A list left
 // empty is let go.
-fn unfile(w: *Watch, id: u32, c: *Cond) void {
+fn unfile(w: *Watch, c: *Cond) void {
     for (c.filed.items) |f| {
         const l = w.listOf(f.in) orelse continue;
         const last: u32 = @intCast(l.items.len - 1); // safe: it holds this condition
@@ -298,7 +298,7 @@ fn unfile(w: *Watch, id: u32, c: *Cond) void {
             // the last of the list takes this one's place, and is told so
             const moved = l.items[last];
             l.items[f.pos] = moved;
-            const other = if (moved == id) c else &w.conds.items[moved];
+            const other = &w.conds.items[moved];
             for (other.filed.items) |*g| if (g.same(f.in) and g.pos == last) {
                 g.pos = f.pos;
                 break;
@@ -547,9 +547,16 @@ fn fileRole(w: *Watch, at: Filing, f: FactId) Error!void {
     try fileFact(w, at, f);
 }
 
+// Whether the condition is filed in `in` already: it is in a list once, however often it reads what the list is of.
+fn isFiled(at: Filing, in: @FieldType(Filed, "in")) bool {
+    for (at.cond.filed.items) |f| if (f.same(in)) return true;
+    return false;
+}
+
 // A fact kept per thing, read for one key.
 fn fileKey(w: *Watch, at: Filing, f: FactId, key: facts.Key) Error!void {
     const in: FactKey = .{ .fact = f.raw(), .key = key };
+    if (isFiled(at, .{ .key = in })) return;
     const gop = try w.by_key.getOrPut(w.gpa, in);
     if (!gop.found_existing) {
         gop.value_ptr.* = .empty;
@@ -671,6 +678,7 @@ fn fileQuery(w: *Watch, at: Filing, t: Term, starts: []const u32, k: u32) Error!
         } else exact = false;
     }
     const key: StampKey = .{ .family = family, .key = if (exact) keyHash(keyed[0..nk]) else 0 };
+    if (isFiled(at, .{ .stamp = key })) return;
     const gop = try w.by_stamp.getOrPut(w.gpa, key);
     if (!gop.found_existing) gop.value_ptr.* = .empty;
     try at.cond.filed.append(w.gpa, .{ .in = .{ .stamp = key }, .pos = @intCast(gop.value_ptr.items.len) }); // safe: below a u32 count

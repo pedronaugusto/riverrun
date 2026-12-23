@@ -31,6 +31,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `since_changed` goes on from where a save left it when a scope is restored under a live `Watch` or `Rules`, rather
   than starting again from nothing. A store of the host's own calls `Changes.putBack` for each fact a restore gives
   back.
+- A watched condition that reads one key, or asks a query with one stamp, several times is filed there once, so
+  `Watch.remove` takes it out whole.
 
 ## [0.1.1] - 2026-12-20
 
