@@ -111,6 +111,26 @@ test "a label under a choice, a condition or another gather on a gather's row is
     try t.end();
 }
 
+test "a set gains, loses and is asked for an item written with digits" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  lived: set of 1969, 1985, now
+        \\== a
+        \\[lived += 1969] [lived += 1985]
+        \\{ lived has 1969 } The first.
+        \\[lived -= 1969]
+        \\{ lived hasnt 1969 and lived has 1985 } The second.
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.effects();
+    try t.line("The first.");
+    try t.effects();
+    try t.line("The second.");
+    try t.end();
+}
+
 test "a line says the section and the part it is in, however the flow came to it" {
     const t = try Told.init(gpa, &.{
         \\cast:

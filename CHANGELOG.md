@@ -78,6 +78,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   of the two sections comes first.
 - A section of more than 65,535 parts, or a type of more than as many values, is refused where it is written, however
   long its list; the checker stopped.
+- A set gains and loses an item written with digits, `[lived += 1969]`, as it is asked for one.
 
 ## [0.1.1] - 2026-12-20
 

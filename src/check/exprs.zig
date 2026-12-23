@@ -89,13 +89,8 @@ fn record(c: *Checker, e: *const ast.Expr, t: sym.Type, ref: ?sym.Ref) Error!?sy
 fn infer(c: *Checker, scope: Scope, e: *const ast.Expr, hint: ?sym.Type) Error!?sym.Type {
     switch (e.kind) {
         .int => |n| {
-            // an enumeration may name a value with digits: `one of 1969, this_life`
-            if (enumOf(hint)) |en| for (c.enums.items[en.raw()].values, 0..) |v, ix| {
-                // a value that is no number is not this one
-                const as = (std.fmt.parseInt(i64, v, 10) catch null) orelse continue;
-                if (as != n) continue;
-                const index: u16 = @intCast(ix); // safe: an enumeration holds at most limits.values
-                return record(c, e, .{ .one_of = en }, .{ .value = .{ .enumeration = en, .index = index } });
+            if (enumOf(hint)) |en| if (numbered(c, en, n)) |ix| {
+                return record(c, e, .{ .one_of = en }, .{ .value = .{ .enumeration = en, .index = ix } });
             };
             return record(c, e, .int, null);
         },
@@ -109,6 +104,16 @@ fn infer(c: *Checker, scope: Scope, e: *const ast.Expr, hint: ?sym.Type) Error!?
         },
         .binary => |b| return binary(c, scope, e, b.op, b.lhs, b.rhs),
     }
+}
+
+// The value of an enumeration written with digits, `one of 1969, this_life`, that `n` names.
+fn numbered(c: *const Checker, en: sym.EnumId, n: i64) ?u16 {
+    for (c.enums.items[en.raw()].values, 0..) |v, i| {
+        // a value that is no number is not this one
+        const as = (std.fmt.parseInt(i64, v, 10) catch null) orelse continue;
+        if (as == n) return @intCast(i); // safe: an enumeration holds at most limits.values
+    }
+    return null;
 }
 
 fn enumOf(hint: ?sym.Type) ?sym.EnumId {
@@ -527,9 +532,12 @@ fn change(c: *Checker, scope: Scope, ch: *const ast.Change, op: []const u8) Erro
     const amount = &ch.amount;
     switch (t) {
         .set_of => |en| {
-            if (amount.kind != .name) return c.err(amount.span, "`{s}` changes the set `{s}` by an item: {s}", .{ op, ch.fact.text, try c.valueList(en) });
-            const it = amount.kind.name;
-            const ix = c.valueOf(en, it) orelse return c.err(amount.span, "`{s}` is not in `{s}`: {s}", .{ it, ch.fact.text, try c.valueList(en) });
+            const item: ?u16 = switch (amount.kind) {
+                .name => |it| c.valueOf(en, it) orelse return c.err(amount.span, "`{s}` is not in `{s}`: {s}", .{ it, ch.fact.text, try c.valueList(en) }),
+                .int => |n| numbered(c, en, n),
+                else => null,
+            };
+            const ix = item orelse return c.err(amount.span, "`{s}` changes the set `{s}` by an item: {s}", .{ op, ch.fact.text, try c.valueList(en) });
             _ = try record(c, amount, .{ .one_of = en }, .{ .value = .{ .enumeration = en, .index = ix } });
         },
         .int => {
