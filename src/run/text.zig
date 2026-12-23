@@ -2,9 +2,10 @@
 //! filled. Values are written as the player reads them; a `choose` takes the
 //! branch its condition gives; alternatives take the branch their state says
 //! and move it on, once per delivery, however often a translation uses the
-//! slot. A shuffle's order comes from the seed, so a replay says the same.
-//! What the slots hold is worked out apart from the words written with it, so
-//! a line held can be worded again as it was.
+//! slot, and only where they are said: one inside a branch that was not
+//! chosen stays where it is. A shuffle's order comes from the seed, so a
+//! replay says the same. What the slots hold is worked out apart from the
+//! words written with it, so a line held can be worded again as it was.
 
 const std = @import("std");
 const facts = @import("../facts.zig");
@@ -16,17 +17,17 @@ pub const Error = eval.Error || facts.SetError || error{
     MissingLine,
 };
 
-/// The words of text `id`, in `cx.arena`, its alternatives moved on.
+/// The words of text `id`, in `cx.arena`, the alternatives among them moved on.
 pub fn render(cx: eval.Context, words: *const story.Strings, id: story.TextId) Error![]const u8 {
-    const filled = try fill(cx, words, id, .move);
-    return write(cx.arena, cx.story, words, id, &filled);
+    const filled = try fill(cx, words, id);
+    const worded = try write(cx.arena, cx.story, words, id, &filled);
+    try move(cx, id, worded.shown);
+    return worded.words;
 }
 
-/// Whether filling a text moves its alternatives on, as saying it does, or leaves them where they are.
-pub const Alternatives = enum { move, keep };
-
-/// What each slot of text `id` holds now; its values written in `cx.arena`.
-pub fn fill(cx: eval.Context, words: *const story.Strings, id: story.TextId, alternatives: Alternatives) Error!Filled {
+/// What each slot of text `id` holds now; its values written in `cx.arena`. Its alternatives stay where they are:
+/// they move on with `move`, once the words they gave are said.
+pub fn fill(cx: eval.Context, words: *const story.Strings, id: story.TextId) Error!Filled {
     const t = cx.story.text(id);
     var filled: Filled = .{ .count = @intCast(t.slots.len) }; // safe: validated to max_slots
     for (0..t.slots.len) |k| {
@@ -36,19 +37,57 @@ pub fn fill(cx: eval.Context, words: *const story.Strings, id: story.TextId, alt
             .choose => filled.branches[k] = if (try eval.condition(cx, s.expr)) 0 else 1,
             .plural => filled.categories[k] = cx.language.pluralOf(words.locale(), (try eval.value(cx, s.expr)).int),
             .gender => filled.categories[k] = try genderOf(cx, s.expr),
-            else => filled.branches[k] = try alternative(cx, s, alternatives),
+            else => filled.branches[k] = alternative(cx, s),
         }
     }
     return filled;
 }
 
+/// The slots words were written from: one inside a branch that was not shown is not among them.
+pub const Shown = std.bit_set.Static(story.max_slots);
+
+/// A text's words, and the slots they were written from.
+pub const Worded = struct { words: []const u8, shown: Shown };
+
 /// The words of text `id` with its slots as `filled` holds them, in `arena`.
-pub fn write(arena: std.mem.Allocator, s: *const story.Story, words: *const story.Strings, id: story.TextId, filled: *const Filled) Error![]const u8 {
+pub fn write(arena: std.mem.Allocator, s: *const story.Story, words: *const story.Strings, id: story.TextId, filled: *const Filled) Error!Worded {
     const template = words.template(s.text(id).line) orelse return error.MissingLine;
     var out: std.Io.Writer.Allocating = .init(arena);
-    story.template.render(template, filled, &out.writer) catch return error.OutOfMemory;
-    return out.written();
+    var showing: Showing = .{ .filled = filled };
+    story.template.render(template, &showing, &out.writer) catch return error.OutOfMemory;
+    return .{ .words = out.written(), .shown = showing.shown };
 }
+
+/// Moves each alternative of text `id` in `shown` on, once, however often its words were written: what saying them
+/// does.
+pub fn move(cx: eval.Context, id: story.TextId, shown: Shown) facts.SetError!void {
+    const t = cx.story.text(id);
+    for (0..t.slots.len) |k| {
+        if (!shown.isSet(k)) continue;
+        const s = cx.story.slot(t.slots.start + @as(u32, @intCast(k))); // safe: below max_slots
+        const fact = s.state orelse continue;
+        try cx.store.set(fact, .{ .int = after(s, cx.store.get(fact).int) });
+    }
+}
+
+// Writes from `filled`, keeping which slots it was asked for.
+const Showing = struct {
+    filled: *const Filled,
+    shown: Shown = .empty,
+
+    pub fn value(s: *Showing, slot: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        return s.filled.value(slot, w);
+    }
+
+    pub fn branch(s: *Showing, slot: u8) ?u8 {
+        if (slot < s.filled.count) s.shown.set(slot);
+        return s.filled.branch(slot);
+    }
+
+    pub fn category(s: *Showing, slot: u8) []const u8 {
+        return s.filled.category(slot);
+    }
+};
 
 /// What each slot holds, worked out before the template is written.
 pub const Filled = struct {
@@ -113,21 +152,30 @@ fn joined(cx: eval.Context, set: facts.Set, e: ?story.EnumId) Error![]const u8 {
     return out.written();
 }
 
-/// The branch an alternative gives now, its state moved on if asked; null once a `once` is used up.
-fn alternative(cx: eval.Context, s: story.Slot, alternatives: Alternatives) Error!?u8 {
+/// The branch an alternative gives now; null once a `once` is used up.
+fn alternative(cx: eval.Context, s: story.Slot) ?u8 {
     const fact = s.state.?; // alternatives keep state: validated
-    const at = cx.store.get(fact).int;
+    const state = @max(cx.store.get(fact).int, 0);
     const n: i64 = s.arity;
-    const state = @max(at, 0);
-    const chosen: ?u8, const next: i64 = switch (s.kind) {
-        .sequence => .{ @intCast(@min(state, n - 1)), @min(state + 1, n) }, // safe: below arity
-        .cycle => .{ @intCast(@mod(state, n)), @mod(state + 1, n) }, // safe: below arity
-        .once => .{ if (state < n) @intCast(state) else null, @min(state + 1, n) }, // safe: below arity
-        .shuffle => .{ shuffled(cx, fact, s.arity, state), state +| 1 },
-        .value, .choose, .plural, .gender => unreachable, // unreachable: `render` handles them
+    return switch (s.kind) {
+        .sequence => @intCast(@min(state, n - 1)), // safe: below arity
+        .cycle => @intCast(@mod(state, n)), // safe: below arity
+        .once => if (state < n) @intCast(state) else null, // safe: below arity
+        .shuffle => shuffled(cx, fact, s.arity, state),
+        .value, .choose, .plural, .gender => unreachable, // unreachable: `fill` handles them
     };
-    if (alternatives == .move) try cx.store.set(fact, .{ .int = next });
-    return chosen;
+}
+
+/// The state of an alternative at `at` once it has been said.
+fn after(s: story.Slot, at: i64) i64 {
+    const state = @max(at, 0);
+    const n: i64 = s.arity;
+    return switch (s.kind) {
+        .sequence, .once => @min(state, n - 1) + 1,
+        .cycle => @mod(@mod(state, n) + 1, n),
+        .shuffle => state +| 1,
+        .value, .choose, .plural, .gender => unreachable, // unreachable: they keep no state: validated
+    };
 }
 
 // The branch at `state` of an order shuffled afresh every round of `arity`, from the seed.

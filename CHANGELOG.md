@@ -14,6 +14,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Effects handed over together happen in the order written: each is worked out over what those before it leave, in a
   row, under a line, in a rule, and among the rules of one round. `[a = 1] [b = a]` sets both to 1, where `b` was
   given what `a` held before.
+- `run.text.fill` works out the slots and moves nothing, with no `Alternatives` to pass; `run.text.write` gives the
+  words with the slots they were written from (`Worded`), and `run.text.move` moves those on. `run.text.render` does
+  all three.
 
 ### Added
 
@@ -55,6 +58,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   is migrated or left alone at once.
 - A call or an interruption that fails (a query of the pool it goes to the game could not answer, calls nested too
   deep) leaves the flow where it was, with nothing counted and no return kept, so going on tells each step once.
+- Alternatives move on only when their words are said: one inside a branch that was not chosen, in a choice passed
+  over with none open, or in a line whose words or effects failed stays where it is.
 
 ## [0.1.1] - 2026-12-20
 

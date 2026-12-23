@@ -143,7 +143,8 @@ line's text is exactly what follows `:`, never assembled from pieces at run time
 - `{fact}`, a value;
 - `{ condition: these words | those words }`, words chosen by a condition;
 - `{seq: a | b | c}`, `{cycle: …}`, `{once: …}` and `{shuffle: …}`, alternatives, each keeping its own state in the
-  `story` scope (a shuffle needs more than a count);
+  `story` scope (a shuffle needs more than a count), moved on when its words are said: one inside words not chosen,
+  or in a choice not offered, stays where it is;
 - `{pelts as one: a pelt | other: {pelts} pelts}`, words chosen by a number's plural category, and
   `{marta as feminine: she | other: they}` by a gender: a cast member's, from its `[gender …]` tag, or a thing's,
   which the host answers. The labels are CLDR's (`zero`, `one`, `two`, `few`, `many`, `other`) or the genders

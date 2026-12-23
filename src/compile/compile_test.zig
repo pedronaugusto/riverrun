@@ -191,6 +191,44 @@ test "conditions with else, ints changed by an amount, alternatives and a pool" 
     try t.line("Margaret hums.");
 }
 
+test "alternatives move on when their words are said: not in a branch not chosen, a choice not offered, or a line that failed" {
+    const t = try Told.init(gpa, &.{
+        \\facts (world):
+        \\  met:   bool   (game)
+        \\  ready: bool   (game)
+        \\  big:   int    (game)
+        \\  sum:   int
+        \\== greet
+        \\He says { met: {once: hello again} | hello }.
+        \\-> end
+        \\== ask
+        \\* { ready } Take {seq: one | another}.
+        \\  Taken.
+        \\-> end
+        \\== count
+        \\Number {seq: one | two}.
+        \\  [sum = big + 1]
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    for ([_]bool{ false, true, true }, [_][]const u8{ "He says hello.", "He says hello again.", "He says ." }) |met, words| {
+        try t.memory.set(t.fact("met"), .{ .boolean = met });
+        try t.session.start(.fromRaw(0), t.section("greet"));
+        try t.line(words);
+        try t.end();
+    }
+    try t.session.start(.fromRaw(0), t.section("ask"));
+    try t.end();
+    try t.memory.set(t.fact("ready"), .{ .boolean = true });
+    try t.session.start(.fromRaw(0), t.section("ask"));
+    try t.choices(&.{"Take one."});
+    try t.memory.set(t.fact("big"), .{ .int = std.math.maxInt(i64) });
+    try t.session.start(.fromRaw(0), t.section("count"));
+    for (0..2) |_| try expect.failure(error.Overflow, t.session.next(.fromRaw(0)));
+    try t.memory.set(t.fact("big"), .{ .int = 0 });
+    try t.line("Number one.");
+}
+
 pub const Persuasion = struct {
     fn persuade(_: *Persuasion, _: run.Context, _: i64) u16 {
         return 0;

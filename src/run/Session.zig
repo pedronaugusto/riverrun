@@ -201,8 +201,9 @@ pub fn held(s: *Session, id: FlowId) Error!?Line {
     const cx = s.evaluation(f);
     // its outcomes were owed when it was handed over, and are owed or given still
     const list = try emitted(cx, l.effects);
-    if (hand.filled == null) f.hand.?.filled = try text.fill(cx, s.words, l.text, .keep);
-    return try s.worded(cx, f.hand.?, l, n.tags, list);
+    if (hand.filled == null) f.hand.?.filled = try text.fill(cx, s.words, l.text);
+    const worded = try text.write(cx.arena, s.story, s.words, l.text, &f.hand.?.filled.?);
+    return s.lineOf(hand.node, l, worded.words, n.tags, list);
 }
 
 /// Takes choice `i` of those `next` offered.
@@ -402,14 +403,20 @@ const LineStep = @FieldType(story_.Node.Step, "line");
 // out either.
 fn line(s: *Session, f: *Flow, at: NodeId, l: LineStep, tags: story_.Range) Error!?Step {
     const cx = s.evaluation(f);
-    const hand: flow_.Hand = .{ .node = at, .filled = try text.fill(cx, s.words, l.text, .move) };
-    var said = try s.worded(cx, hand, l, tags, &.{});
-    if (std.mem.trim(u8, said.text, " \t").len == 0) return null;
-    said.effects = try emitted(cx, l.effects);
-    try hold(f, said.effects);
-    f.hand = hand;
+    const filled = try text.fill(cx, s.words, l.text);
+    const worded = try text.write(cx.arena, s.story, s.words, l.text, &filled);
+    if (std.mem.trim(u8, worded.words, " \t").len == 0) {
+        try text.move(cx, l.text, worded.shown);
+        return null;
+    }
+    const list = try emitted(cx, l.effects);
+    const owed = try owedBy(list);
+    // the last that can fail, so a line that is met again after an error is worded as it would have been
+    try text.move(cx, l.text, worded.shown);
+    f.pending = owed;
+    f.hand = .{ .node = at, .filled = filled };
     f.told_effects = l.effects;
-    return .{ .line = said };
+    return .{ .line = s.lineOf(at, l, worded.words, tags, list) };
 }
 
 // The story's effects `r` as the host receives them, each over what those before it leave.
@@ -418,10 +425,9 @@ fn emitted(cx: eval.Context, r: story_.Range) Error![]const facts.Effect {
     return eval.effects(cx, r, &ahead);
 }
 
-// A line as the host is handed it: worded from its filled slots, with where it is and its effects.
-fn worded(s: *Session, cx: eval.Context, hand: flow_.Hand, l: LineStep, tags: story_.Range, list: []const facts.Effect) Error!Line {
-    const where = s.places.where(s.story, hand.node) orelse unreachable; // unreachable: a flow reaches only the steps of sections' walks
-    const words = try text.write(cx.arena, s.story, s.words, l.text, &hand.filled.?);
+// The line at `at` as the host is handed it: its words, with where it is and its effects.
+fn lineOf(s: *Session, at: NodeId, l: LineStep, words: []const u8, tags: story_.Range, list: []const facts.Effect) Line {
+    const where = s.places.where(s.story, at) orelse unreachable; // unreachable: a flow reaches only the steps of sections' walks
     return .{ .id = s.story.text(l.text).line, .section = where.section, .part = where.part, .speaker = l.speaker, .text = words, .tags = tags, .effects = list };
 }
 
@@ -430,18 +436,24 @@ fn offer(s: *Session, f: *Flow, at: NodeId, r: story_.Range) Error!?[]const Choi
     const cx = s.evaluation(f);
     var p: @FieldType(flow_.Pending, "choices") = .{ .node = at, .offered = undefined, .open = undefined, .len = 0 };
     const list = try cx.arena.alloc(Choice, r.len);
+    const shown = try cx.arena.alloc(text.Shown, r.len);
     var any_open = false;
     for (0..r.len) |k| {
         const c = s.story.choice(r.start + @as(u32, @intCast(k))); // safe: validated to max_choices
         if (!c.sticky and s.store.get(c.visits).int > 0) continue;
         const open = try eval.condition(cx, c.cond);
         any_open = any_open or open;
-        list[p.len] = .{ .id = s.story.text(c.text).line, .text = try text.render(cx, s.words, c.text), .open = open, .tags = c.tags };
+        const filled = try text.fill(cx, s.words, c.text);
+        const worded = try text.write(cx.arena, s.story, s.words, c.text, &filled);
+        list[p.len] = .{ .id = s.story.text(c.text).line, .text = worded.words, .open = open, .tags = c.tags };
+        shown[p.len] = worded.shown;
         p.offered[p.len] = @intCast(k); // safe: below max_choices
         p.open[p.len] = open;
         p.len += 1;
     }
     if (!any_open) return null;
+    // said now that they are offered: those passed over keep their words
+    for (shown[0..p.len], p.offered[0..p.len]) |of, k| try text.move(cx, s.story.choice(r.start + k).text, of);
     f.pending = .{ .choices = p };
     return list[0..p.len];
 }
@@ -472,7 +484,7 @@ fn effects(s: *Session, f: *Flow, r: story_.Range, after: ?NodeId) Error!?Step {
     const list = try emitted(cx, one);
     f.effect_at = k + 1;
     if (f.effect_at == r.len) s.past(f, after);
-    try hold(f, list);
+    f.pending = try owedBy(list);
     f.told_effects = one;
     return .{ .action = .{ .call = list[0].call, .context = s.context(.fromRaw(f.id)) } };
 }
@@ -482,13 +494,13 @@ fn past(_: *Session, f: *Flow, after: ?NodeId) void {
     f.effect_at = 0;
 }
 
-// Holds the flow for the outcomes a step's actions owe, in order, once the step is handed over.
-fn hold(f: *Flow, list: []const facts.Effect) Error!void {
+// What the flow waits for once a step's effects are handed over: the outcomes its actions owe, in order.
+fn owedBy(list: []const facts.Effect) Error!flow_.Pending {
     var owed: @FieldType(flow_.Pending, "outcomes") = .{ .list = undefined, .len = 0 };
     for (list) |e| if (e == .call) if (e.call.result) |fact| {
         if (owed.len == owed.list.len) return error.TooManyOutcomes;
         owed.list[owed.len] = fact;
         owed.len += 1;
     };
-    if (owed.len > 0) f.pending = .{ .outcomes = owed };
+    return if (owed.len > 0) .{ .outcomes = owed } else .none;
 }
