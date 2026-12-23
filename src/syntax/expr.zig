@@ -200,7 +200,7 @@ const Parser = struct {
         }
         const word = p.peekWord();
         if (word.len == 0 and c == '-') return p.fail("`-` stands between two values: a number may be written `-3`, and `0 - x` takes `x` from nothing", .{});
-        if (word.len == 0) return p.fail("`{c}` cannot start an expression", .{c});
+        if (word.len == 0) return p.fail("`{s}` cannot start an expression", .{p.text[p.i..][0..characterLen(p.text[p.i..])]});
         p.i += word.len;
         if (std.mem.eql(u8, word, "true")) return p.node(at, .{ .boolean = true });
         if (std.mem.eql(u8, word, "false")) return p.node(at, .{ .boolean = false });
@@ -220,6 +220,13 @@ const Parser = struct {
         return p.node(at, .{ .name = word });
     }
 };
+
+// How many bytes the character `text` begins with takes: one where what is there is no UTF-8.
+fn characterLen(text: []const u8) usize {
+    const n = std.unicode.utf8ByteSequenceLength(text[0]) catch return 1;
+    if (n > text.len or !std.unicode.utf8ValidateSlice(text[0..n])) return 1;
+    return n;
+}
 
 pub fn isWord(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_';
@@ -256,6 +263,14 @@ test "a broken expression is reported where it breaks" {
     defer r.diags.deinit(std.testing.allocator);
     try std.testing.expect(r.expr == null);
     try expect.equal(@as(usize, 1), r.diags.errors());
+}
+
+test "a letter no name holds is named whole" {
+    var r = try testParse("\u{e9}t\u{e9} = 1");
+    defer r.arena.deinit();
+    defer r.diags.deinit(std.testing.allocator);
+    try std.testing.expect(r.expr == null);
+    try std.testing.expectEqualStrings("`\u{e9}` cannot start an expression", r.diags.list.items[0].message);
 }
 
 test "ints are ordered, and an expression is placed where it is written" {
