@@ -477,7 +477,7 @@ pub fn effect(c: *Checker, scope: Scope, eff: *const ast.Effect) Error!void {
             const id = try settable(c, scope, &s.fact) orelse return;
             if (!try keyFits(c, scope, &s.fact, s.key, id)) return;
             if (try outcome(c, scope, &s.value, id)) {
-                if (s.key != null) try c.err(s.value.span, "an outcome is kept in a fact with one value", .{});
+                if (c.facts.items[id.raw()].key != null) try c.err(s.value.span, "an outcome is kept in a fact with one value", .{});
                 return;
             }
             try value(c, scope, &s.value, c.facts.items[id.raw()].type);

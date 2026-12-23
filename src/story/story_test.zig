@@ -252,3 +252,18 @@ test "a part reads back as part of its section, and a part of a part is refused"
     b.enter(deeper, end);
     try expect.failure(error.BadNode, b.bytes(gpa));
 }
+
+test "an outcome is kept in a fact with one value: a call whose result is kept per thing is refused" {
+    const gpa = std.testing.allocator;
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const life = try b.scope("life");
+    const agreed = try b.fact(.{ .name = "agreed", .scope = life, .kind = .boolean });
+    const each = try b.fact(.{ .name = "each", .scope = life, .kind = .boolean, .key = .{ .ref = try b.refKind("person") } });
+    const persuade = try b.externFn("persuade", &.{}, .{ .kind = .boolean }, true);
+    _ = try b.effectList(&.{.{ .call = .{ .action = persuade, .args = .empty, .result = agreed } }});
+    const good = try b.bytes(gpa);
+    gpa.free(good);
+    _ = try b.effectList(&.{.{ .call = .{ .action = persuade, .args = .empty, .result = each } }});
+    try expect.failure(error.BadKind, b.bytes(gpa));
+}

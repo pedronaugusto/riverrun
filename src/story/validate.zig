@@ -410,7 +410,8 @@ fn effects(g: *const Graph) Error!void {
                 try expr(g, e.expr, .{ .args = x.params });
                 if (e.result != none16) {
                     try index(g, .facts, e.result);
-                    if (x.returns == format.no_kind) return error.BadKind;
+                    // an outcome is written with no key, so the fact keeping it has one value
+                    if (x.returns == format.no_kind or keyed(g.get(.facts, e.result))) return error.BadKind;
                     if (!tyOfFact(g.get(.facts, e.result)).eql(.{ .kind = x.returns, .enumeration = x.enumeration })) return error.BadKind;
                 }
             },

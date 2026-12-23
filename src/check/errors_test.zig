@@ -1073,6 +1073,28 @@ test "a section kept per thing reads and writes its own for the one it is evalua
     try std.testing.expect(c.facts[c.fact("bounty.ask").?.raw()].key != null);
 }
 
+test "an outcome is kept in a fact with one value, never in one a section keeps per thing" {
+    var o = try checkOne(
+        \\facts:
+        \\  lead: ref of bounty   (game)
+        \\extern:
+        \\  persuade(against: int) -> bool   (action)
+        \\== bounty (quest)
+        \\  [repeat]
+        \\facts:
+        \\  target: ref of person   (role)
+        \\  agreed: bool
+        \\= ask   when { target = tom }
+        \\  [agreed = persuade(12)]
+        \\== a
+        \\{ bounty.agreed(lead) and bounty.ask(lead) } Yes.
+        \\-> end
+    , .{ .kinds = &.{repeat_kind} });
+    defer o.deinit();
+    try o.has(.err, 11, 13, "an outcome is kept in a fact with one value");
+    try expect.equal(@as(usize, 1), o.diags.errors());
+}
+
 test "a name a section declares within it never hides the story's own there" {
     var o = try checkOne(
         \\facts:

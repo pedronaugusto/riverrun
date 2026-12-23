@@ -324,6 +324,8 @@ The words are the string table's: a slot is only what fills a place in them.
 | 3 call | action (an action), expr (its arguments), result (a fact or `none`) | fact `none`, item 0 |
 | 4 change | fact (an int), expr (an int: the amount; for `-=`, the amount taken from 0, `0 amount sub`) | item 0, action and result `none` |
 
+An outcome is kept in a fact with one value: a `call`'s `result` is never a fact kept per thing.
+
 A **fact kept per thing** is written for one key: a `set`'s terms leave the key, then the value; a `change`'s the key,
 then the amount; an `add`'s or a `remove`'s `expr` holds the key's terms alone. A key is a thing's handle (a ref)
 or an item's index (a `one of`); one that holds nothing is refused when the effect is emitted.
