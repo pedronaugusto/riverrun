@@ -473,3 +473,33 @@ test "a condition that reads one key, and asks one stamp, several times over is 
     try f.memory.setKey(seen, 7, .{ .boolean = false });
     try expect.equal(@as(usize, 0), (try w.step()).len);
 }
+
+test "a comparison of two builtins that move with clocks wakes when either clock moves" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const day = try b.fact(.{ .name = "day", .scope = world, .kind = .int, .role = .clock });
+    const hour = try b.fact(.{ .name = "hour", .scope = world, .kind = .int, .role = .clock });
+    const hours = try b.builtinCall("quest", "since", &.{ 0, hour.raw() }, .int, hour);
+    const days = try b.builtinCall("quest", "since", &.{ 1, day.raw() }, .int, day);
+    const when = try b.expr(&.{ .of(.builtin, hours), .of(.builtin, days), .of(.ge, 0) });
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    // the package's answer: how far the builtin's own clock is
+    const Since = struct {
+        fn call(user: ?*anyopaque, s: *const story.Story, index: u32, _: run.Context) error{BuiltinFailed}!facts.Value {
+            const m: *facts.Memory = @ptrCast(@alignCast(user)); // safe: the test's own store
+            return m.get(s.builtin(index).clock.?);
+        }
+    };
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{ .builtins = .{ .user = &f.memory, .call = Since.call } });
+    defer w.deinit();
+    try f.memory.set(day, .{ .int = 5 });
+    _ = try w.add(when, 0, .{});
+    try std.testing.expect(!(try w.step())[0].holds);
+    try f.memory.set(hour, .{ .int = 6 });
+    try std.testing.expect((try w.step())[0].holds);
+    try f.memory.set(day, .{ .int = 7 });
+    try std.testing.expect(!(try w.step())[0].holds);
+}

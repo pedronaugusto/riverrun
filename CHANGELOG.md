@@ -33,6 +33,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   back.
 - A watched condition that reads one key, or asks a query with one stamp, several times is filed there once, so
   `Watch.remove` takes it out whole.
+- A comparison of two builtins that move with clocks, and any builtin that moves with one outside a comparison, wakes
+  when its clock moves.
 
 ## [0.1.1] - 2026-12-20
 

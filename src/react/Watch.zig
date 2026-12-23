@@ -521,6 +521,7 @@ fn file(w: *Watch, c: *Cond, id: u32, also: []const Read) Error!void {
                 try fileFact(w, at, ch.at);
                 try fileFact(w, at, ch.clock);
             },
+            .builtin => if (w.story.builtin(t.arg).clock) |clock| try fileFact(w, at, clock),
             .role => try w.fileRole(at, .fromRaw(@intCast(t.arg))), // safe: validated to a fact id
             .query => try w.fileQuery(at, t, starts[0..n], @intCast(k)), // safe: below a u32 length
             .keyed => try w.fileKeyed(at, t, starts[0..n], @intCast(k)), // safe: below a u32 length
