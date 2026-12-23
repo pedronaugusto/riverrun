@@ -262,6 +262,25 @@ test "alternatives go in sequence, in a cycle, once, and shuffled by the seed" {
     }
 }
 
+test "an alternative whose state is as far as an int goes is said still, and moves on" {
+    const t = try Told.plain(gpa, try alternatives());
+    defer t.deinit();
+    const most = std.math.maxInt(i64);
+    // the cycle's is one past a whole number of rounds
+    inline for (.{ .{ "sequence", "c", 3 }, .{ "cycle", "b", 2 } }) |alt| {
+        try t.memory.set(t.fact("state:" ++ alt[0]), .{ .int = most });
+        try std.testing.expectEqualStrings(alt[1], try tellAgain(t, alt[0]));
+        try expect.equal(@as(i64, alt[2]), t.memory.get(t.fact("state:" ++ alt[0])).int);
+    }
+    // used up long since
+    try t.memory.set(t.fact("state:once"), .{ .int = most });
+    try t.session.start(.fromRaw(0), t.section("once"));
+    try t.expectEnd(0);
+    try t.memory.set(t.fact("state:shuffle"), .{ .int = most });
+    _ = try tellAgain(t, "shuffle");
+    try expect.equal(@as(i64, most), t.memory.get(t.fact("state:shuffle")).int);
+}
+
 test "the same story, facts and choices tell the same way" {
     var said: [2][9]u8 = undefined;
     for (&said) |*run| {
