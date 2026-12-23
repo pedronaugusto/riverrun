@@ -247,8 +247,8 @@ section: ?story.SectionId = null,
 part: ?story.SectionId = null,
 /// Sections a package said the game tells now (a scheduled scene come due), in order.
 due: std.ArrayList(story.SectionId) = .empty,
-/// The scenes that came due together and were told into the flow one under another, in the order told, and how
-/// many of them the flow has come to: one that ends the story leaves the rest still to tell.
+/// The scenes that came due and were told into the flow one under another, in the order told, and how many of them
+/// the flow has come to: one that ends the story leaves the rest still to tell.
 stacked: std.ArrayList(story.SectionId) = .empty,
 entered: usize = 0,
 /// The section or part of the step told last, which `entered` counts the next due scene's start by.
@@ -860,9 +860,9 @@ fn tellDue(p: *Play) Failure!void {
         p.waiting = null;
         p.choosing = &.{};
     }
-    // each comes up when the one before it goes back; one that ends the story leaves the rest (`leftDue`)
-    p.stacked.clearRetainingCapacity();
-    try p.stacked.appendSlice(p.gpa, p.due.items);
+    // each comes up when the one before it goes back, those due before that the flow has not come to after them;
+    // one that ends the story leaves the rest to `advance`
+    try p.stacked.replaceRange(p.gpa, 0, p.entered, p.due.items);
     p.entered = 0;
     p.told_in = null;
     p.due.clearRetainingCapacity();

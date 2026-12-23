@@ -1053,6 +1053,9 @@ const Bell = struct {
             try told.say(.{ .what = "due", .name = "bell", .words = &.{"Ding."}, .section = st.story.sectionNamed("bell") });
             // a second scene due in the same move, where the story has one
             if (st.story.sectionNamed("horn")) |horn| try told.say(.{ .what = "due", .name = "horn", .section = horn });
+        } else if (st.story.sectionNamed("gong")) |gong| {
+            // and one at each move after it
+            try told.say(.{ .what = "due", .name = "gong", .section = gong });
         }
         return false;
     }
@@ -1123,6 +1126,51 @@ test "scenes due in the same move are each told in turn, though the first ends t
         \\! due horn
         \\== bell
         \\The bell rings, and the day is over.
+        \\-> end
+        \\== horn
+        \\A horn, far off.
+        \\-> end
+        \\
+    );
+}
+
+test "a scene still to come up is told, though another comes due during the one before it" {
+    try expectPlayed(bell,
+        \\facts:
+        \\  hour: int   (clock)
+        \\== a
+        \\- (top) Waiting.
+        \\+ Wait.
+        \\  -> top
+        \\== bell
+        \\The bell rings.
+        \\* Answer it.
+        \\  -> end
+        \\== horn
+        \\A horn, far off.
+        \\<-
+        \\== gong
+        \\A gong, nearer.
+        \\<-
+    , &.{ ":wait 4", ":wait 1", "1" }, .ended,
+        \\! hung bell
+        \\== a
+        \\Waiting.
+        \\* 1 Wait.
+        \\> :wait 4
+        \\! due bell
+        \\  Ding.
+        \\! due horn
+        \\== bell
+        \\The bell rings.
+        \\* 1 Answer it.
+        \\> :wait 1
+        \\! due gong
+        \\== gong
+        \\A gong, nearer.
+        \\== bell
+        \\* 1 Answer it.
+        \\> 1
         \\-> end
         \\== horn
         \\A horn, far off.

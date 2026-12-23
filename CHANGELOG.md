@@ -114,6 +114,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Words after a section's kind, `== bounty (quest) [title a]`, between `when` and its braces, `when not { met }`, and
   after a facts heading's scope are refused; they were read as nothing.
 - `Play.startWith` refusing a choice or an outcome leaves the play starting with nothing given.
+- A scene waiting to come up in a play is told, though another comes due during the one before it.
 
 ## [0.1.1] - 2026-12-20
 
