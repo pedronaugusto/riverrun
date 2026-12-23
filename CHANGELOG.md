@@ -104,6 +104,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A speaker's name and a tag's words come back as they were written, `Ada | Otto`, with no backslashes: `Session.speaker`
   gives the one, `Strings.words` the other. A string table whose words for a speaker name a slot does not serve the
   story.
+- An expression nests 32 parentheses, calls and `not`s deep, as its message says, where it held four parentheses. One
+  that holds more values at once than a compiled story works out, 64, is refused where it is written.
 
 ## [0.1.1] - 2026-12-20
 

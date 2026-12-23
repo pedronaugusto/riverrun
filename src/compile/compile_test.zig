@@ -893,6 +893,41 @@ test "a delivery reaches the host as a tag of the key it names, its words in the
     try std.testing.expectEqualStrings("k1", t.story.tagValue(t.story.tagNamed(step.line.tags, "id").?.values.start).text);
 }
 
+test "an expression that holds more values at once than a compiled story works out is refused where it is written" {
+    // each level waits with two values for the one within it
+    const Nested = struct {
+        fn story(comptime deep: usize) []const u8 {
+            comptime var open: []const u8 = "";
+            comptime var close: []const u8 = "";
+            inline for (0..deep) |_| {
+                open = open ++ "met or met and (";
+                close = close ++ ")";
+            }
+            return "facts:\n  met: bool (game)\n== s\n{ " ++ open ++ "met" ++ close ++ " } Go.\n-> end\n";
+        }
+    };
+    const t = try Told.init(gpa, &.{Nested.story(30)}, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("s"));
+    try t.end();
+
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diags: syntax.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const tree = try a.create(syntax.ast.File);
+    tree.* = try syntax.parse(a, gpa, &diags, 0, "a.river", Nested.story(32));
+    var checked = try check.run(gpa, &diags, tree[0..1], .{});
+    defer checked.deinit();
+    try expect.equal(@as(usize, 0), diags.errors());
+    try expect.failure(error.StoryHasErrors, compile.run(gpa, &diags, &checked, .{}));
+    try expect.equal(@as(usize, 1), diags.errors());
+    const d = diags.list.items[diags.list.items.len - 1];
+    try expect.equal(@as(u32, 4), tree.place(d.span).line);
+    try std.testing.expectEqualStrings("this holds more values at once than a compiled story works out (64): write part of it apart", d.message);
+}
+
 test "what the compiled format cannot hold is refused where it is written: a name past its length" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();

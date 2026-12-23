@@ -348,3 +348,4 @@ and `_`, and a name another module declares is written after its module's, `fair
 `_` and `-`. In a condition, `seen(name)` is how many times a section, a part or
 a label has been passed, and in rules and quests, `since_changed(fact, clock)` and `happened(moment)` are there
 too. Braces nest at most 8 deep in a line's words, and a chain of `and`, `or`, `+` or `-` holds at most 32 links.
+Parentheses, calls and `not`s nest at most 32 deep.

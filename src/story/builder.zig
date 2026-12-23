@@ -48,6 +48,8 @@ pub const Error = error{
     CandidatesNotContiguous,
     NotAPool,
     BadTemplate,
+    /// Terms that hold more values at once than `format.max_stack`.
+    TooManyValues,
 } || tables.Error;
 
 pub const TagIn = struct { key: []const u8, values: []const model.TagValue = &.{} };
@@ -384,6 +386,12 @@ pub const Builder = struct {
 
     /// A condition or a value, in postfix.
     pub fn expr(b: *Builder, terms: []const Term) Error!Range {
+        var held: usize = 0;
+        for (terms) |t| {
+            if (held == format.max_stack) return error.TooManyValues;
+            // what does not fit together is the reader's to refuse, when the story is written
+            held = held -| (b.takes(t) orelse 0) + 1;
+        }
         const start = try count(b.terms.items.len);
         for (terms) |t| try b.terms.append(b.gpa, @bitCast(t));
         return .{ .start = start, .len = try count(terms.len) };
@@ -456,14 +464,7 @@ pub const Builder = struct {
         // A malformed condition counts nothing here: the reader refuses it when the story is written.
         for (when) |word| {
             const t: Term = @bitCast(word);
-            const pops: usize = switch (t.op) {
-                .fact, .int, .item, .text, .true, .false, .thing => 0,
-                .not => 1,
-                .eq, .ne, .lt, .le, .gt, .ge, .has, .hasnt, .@"and", .@"or", .add, .sub => 2,
-                .query => if (t.arg < b.externs.items.len) b.externs.items[t.arg].params.len else return 0,
-                .builtin, .since_changed, .happened, .this, .role => 0,
-                .keyed => 1,
-            };
+            const pops = b.takes(t) orelse return 0;
             if (n < pops or n - pops == stack.len) return 0;
             const top = n - pops;
             stack[top] = switch (t.op) {
@@ -478,6 +479,18 @@ pub const Builder = struct {
             n = top + 1;
         }
         return if (n == 1) stack[0] else 0;
+    }
+
+    // How many values a term takes, to leave one; null for a query the story does not declare.
+    fn takes(b: *const Builder, t: Term) ?usize {
+        return switch (t.op) {
+            .fact, .int, .item, .text, .true, .false, .thing => 0,
+            .not => 1,
+            .eq, .ne, .lt, .le, .gt, .ge, .has, .hasnt, .@"and", .@"or", .add, .sub => 2,
+            .query => if (t.arg < b.externs.items.len) b.externs.items[t.arg].params.len else null,
+            .builtin, .since_changed, .happened, .this, .role => 0,
+            .keyed => 1,
+        };
     }
 
     /// A step to define later, for an edge that points forward.

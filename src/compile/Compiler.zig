@@ -177,6 +177,7 @@ pub fn refuse(c: *Compiler, e: story.BuildError) Error!void {
         error.TooManyScopes => c.err(c.at, "the story keeps facts in more scopes than a compiled story holds ({d})", .{@import("riverrun").facts.max_scopes}),
         error.TooManyChoices => c.err(c.at, "this offers more choices at once than a compiled story holds ({d})", .{story.max_choices}),
         error.TooManySlots => c.err(c.at, "these words hold more values and choices of words than a line holds ({d})", .{story.max_slots}),
+        error.TooManyValues => c.err(c.at, "this holds more values at once than a compiled story works out ({d}): write part of it apart", .{story.max_stack}),
         error.TooManyCast => c.err(c.at, "the story has more speakers than a compiled story holds", .{}),
         error.TooManyParams => c.err(c.at, "this takes more parameters than a compiled story holds", .{}),
         error.TooLarge => c.err(c.at, "the story is larger than a compiled story holds", .{}),

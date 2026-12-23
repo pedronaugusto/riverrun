@@ -12,8 +12,9 @@
 //! counts its own state. There is no multiplication, division or remainder
 //! and nothing that loops: a formula is the game's, asked for by name through
 //! the queries it declares. A chain (`a and b and c`, `a + b - c`) holds at
-//! most `max_depth` links, as an expression nests at most `max_depth` deep,
-//! and a chain past it is reported over the chain: the tree is left-deep
+//! most `max_depth` links, as an expression nests at most `max_depth` deep
+//! (a parenthesis, a call's arguments and a `not` each a level), and a chain
+//! past it is reported over the chain: the tree is left-deep
 //! along a chain, so a tree is never deeper than `max_depth` links at each of
 //! `max_depth` levels, and nothing that walks it (checker, compiler, a
 //! package) recurses further, however long a row is.
@@ -94,26 +95,27 @@ const Parser = struct {
         return error.Invalid;
     }
 
+    // `depth` is how many parentheses, calls and `not`s what is read stands in.
     fn orExpr(p: *Parser, depth: usize) Error!*const ast.Expr {
         if (depth > max_depth) return p.fail("the expression nests deeper than {d}", .{max_depth});
-        var lhs = try p.andExpr(depth + 1);
+        var lhs = try p.andExpr(depth);
         var links: usize = 0;
         while (true) {
             if (!p.keyword("or")) return lhs;
             links += 1;
             if (links > max_depth) return p.tooLong(lhs.span.start, "`or`");
-            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = .@"or", .lhs = lhs, .rhs = try p.andExpr(depth + 1) } });
+            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = .@"or", .lhs = lhs, .rhs = try p.andExpr(depth) } });
         }
     }
 
     fn andExpr(p: *Parser, depth: usize) Error!*const ast.Expr {
-        var lhs = try p.notExpr(depth + 1);
+        var lhs = try p.notExpr(depth);
         var links: usize = 0;
         while (true) {
             if (!p.keyword("and")) return lhs;
             links += 1;
             if (links > max_depth) return p.tooLong(lhs.span.start, "`and`");
-            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = .@"and", .lhs = lhs, .rhs = try p.notExpr(depth + 1) } });
+            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = .@"and", .lhs = lhs, .rhs = try p.notExpr(depth) } });
         }
     }
 
@@ -122,20 +124,20 @@ const Parser = struct {
         p.space();
         const at = p.here();
         if (p.keyword("not")) return p.node(at, .{ .not = try p.notExpr(depth + 1) });
-        return p.relExpr(depth + 1);
+        return p.relExpr(depth);
     }
 
     fn relExpr(p: *Parser, depth: usize) Error!*const ast.Expr {
-        const lhs = try p.sumExpr(depth + 1);
+        const lhs = try p.sumExpr(depth);
         p.space();
         const op: ?ast.Expr.Op = if (p.eat("!=")) .ne else if (p.eat("<=")) .le else if (p.eat(">=")) .ge else if (p.eat("<")) .lt else if (p.eat(">")) .gt else if (p.eat("=")) .eq else if (p.keyword("hasnt")) .hasnt else if (p.keyword("has")) .has else null;
         const o = op orelse return lhs;
-        return p.node(lhs.span.start, .{ .binary = .{ .op = o, .lhs = lhs, .rhs = try p.sumExpr(depth + 1) } });
+        return p.node(lhs.span.start, .{ .binary = .{ .op = o, .lhs = lhs, .rhs = try p.sumExpr(depth) } });
     }
 
     // Atoms added and subtracted, left to right, at most `max_depth` links.
     fn sumExpr(p: *Parser, depth: usize) Error!*const ast.Expr {
-        var lhs = try p.atom(depth + 1);
+        var lhs = try p.atom(depth);
         var links: usize = 0;
         while (true) {
             p.space();
@@ -149,7 +151,7 @@ const Parser = struct {
             p.i += 1;
             links += 1;
             if (links > max_depth) return p.tooLong(lhs.span.start, "`+` and `-`");
-            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = op, .lhs = lhs, .rhs = try p.atom(depth + 1) } });
+            lhs = try p.node(lhs.span.start, .{ .binary = .{ .op = op, .lhs = lhs, .rhs = try p.atom(depth) } });
         }
     }
 
@@ -173,7 +175,6 @@ const Parser = struct {
     }
 
     fn atom(p: *Parser, depth: usize) Error!*const ast.Expr {
-        if (depth > max_depth) return p.fail("the expression nests deeper than {d}", .{max_depth});
         p.space();
         const at = p.here();
         if (p.i == p.text.len) return p.fail("an expression is missing here", .{});
@@ -353,6 +354,23 @@ test "a chain of `+`, `and` or `or` is as long as the nesting allows, and one pa
         defer short.arena.deinit();
         defer short.diags.deinit(std.testing.allocator);
         try std.testing.expect(short.expr != null);
+    }
+}
+
+test "parentheses, calls and `not`s nest as deep as an expression does, and one more is refused" {
+    for ([_][2][]const u8{ .{ "(", ")" }, .{ "f(", ")" }, .{ "not ", "" } }) |pair| {
+        for ([_]usize{ 5, max_depth, max_depth + 1 }) |deep| {
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(std.testing.allocator);
+            for (0..deep) |_| try text.appendSlice(std.testing.allocator, pair[0]);
+            try text.append(std.testing.allocator, 'a');
+            for (0..deep) |_| try text.appendSlice(std.testing.allocator, pair[1]);
+            var r = try testParse(text.items);
+            defer r.arena.deinit();
+            defer r.diags.deinit(std.testing.allocator);
+            try expect.equal(deep <= max_depth, r.expr != null);
+            if (deep > max_depth) try std.testing.expectEqualStrings("the expression nests deeper than 32", r.diags.list.items[0].message);
+        }
     }
 }
 
