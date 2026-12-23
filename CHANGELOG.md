@@ -12,6 +12,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   where it is written, and a graph holding one is refused: an outcome is written with no key.
 - A graph's gender slot asks of a member of the cast by one int within the cast's table, or of a thing; any other is
   refused when the graph is read.
+- A scene that opens with its first part is come back to at that part: a flow to the scene that uses up its choices
+  reaches what follows them, and is told of where it runs off.
 
 ## [0.1.1] - 2026-12-20
 

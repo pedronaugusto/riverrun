@@ -426,6 +426,31 @@ test "the flow goes past a choice point once every choice there is used up or cl
     try expect.equal(@as(usize, 0), on.diags.list.items.len);
 }
 
+test "a scene that opens with its first part is come back to there: a flow to the scene uses up the part's choices" {
+    var o = try checkOne(
+        \\== stall
+        \\= browse
+        \\  * Buy a lamp.
+        \\    -> stall
+        \\  * Buy rope.
+        \\    -> stall
+        \\  The shelves are bare.
+        \\  -> end
+    , .{});
+    defer o.deinit();
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+    var off = try checkOne(
+        \\== stall
+        \\= browse
+        \\  * Buy a lamp.
+        \\    -> stall
+        \\  * Buy rope.
+        \\    -> stall
+    , .{});
+    defer off.deinit();
+    try off.only(.err, 5, 3, "the part `browse` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere");
+}
+
 test "a gather or a condition with a choice on its row checks: a gather's choice is the first of the point the choices after it go on" {
     var o = try checkOne(
         \\facts:

@@ -113,6 +113,8 @@ fn ends(c: *Checker, id: sym.SectionId) Error!void {
             .scene => {
                 if (node.body.len == 0 and s.parts.len > 0) {
                     s.parts[0].reached = true;
+                    // a flow that comes in at the scene comes in at the part it opens with
+                    if (first) try g.edges.append(c.arena, .{ .from = 0, .to = 1, .far = false });
                 } else {
                     const off = try g.walked(0, node.body, c.row(node.name.span));
                     if (!first and !s.leads) for (off) |at| {
