@@ -405,7 +405,8 @@ key      u8 form, then form 0: u64 handle · form 1: str id · form 2: str item
 
 A fact kept per thing saves each key it holds a value other than the initial one for, in the order the keys were
 first set; a key that names a thing is saved by its id where the story names it, as a ref value is, and an item by
-its name. Restored, a key the host or the declaration no longer knows is reported lost.
+its name. Restored, a key the host or the declaration no longer knows is reported lost, and a fact kept per something
+else than it was saved by (things, then items) is dropped, as one of another kind is.
 
 Names are at most 256 bytes. A restore applies nothing unless every byte is accepted. A moment is never in a
 snapshot, nor reported as added when a snapshot is restored: it is over before anything is saved. A bounded int

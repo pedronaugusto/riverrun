@@ -24,6 +24,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   reaches what follows them, and is told of where it runs off.
 - The checker finds which sections lead back to each other in one walk over the story's flows, so a story of thousands
   of sections is checked as fast, for its size, as a small one.
+- A snapshot holding a fact that was kept per something else than the story keeps it per now (things, then items) is
+  restored, that fact dropped and reported as one of another kind is; the snapshot was refused whole.
 
 ## [0.1.1] - 2026-12-20
 

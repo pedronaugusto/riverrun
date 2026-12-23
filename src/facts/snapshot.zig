@@ -109,7 +109,8 @@ pub const RefNames = struct {
 pub const Report = struct {
     /// Whether the snapshot was taken under this very story.
     same_story: bool,
-    /// Facts the snapshot held that the story no longer declares in the scope, or declares with another kind.
+    /// Facts the snapshot held that the story no longer declares in the scope, or declares with another kind or kept
+    /// per something else.
     dropped: []const []const u8,
     /// Facts of the scope the snapshot held no value for, dropped ones included: they keep their initial values.
     added: []const []const u8,
@@ -262,7 +263,7 @@ pub fn restoreSaved(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, same_s
             continue;
         };
         const d = m.schema.decl(id);
-        if (d.kind != k.kind or d.key == .none) {
+        if (d.kind != k.kind or !keyedAlike(d.key, k)) {
             try dropped.append(arena, k.name);
             continue;
         }
@@ -322,6 +323,13 @@ fn apply(m: *Memory, scope: ScopeId, staged: []Staged) Error!void {
     }
 }
 
+// Whether every key saved is of the sort the fact is kept per now: things, or items.
+fn keyedAlike(key: schema_.KeyDecl, saved: SavedKeyed) bool {
+    if (key == .none) return false;
+    for (saved.keys) |entry| if ((entry.key == .item) != (key == .items)) return false;
+    return true;
+}
+
 // A saved key in the terms of the fact's declaration now: a thing's handle, or an item's index.
 fn keyOf(d: schema_.Decl, key: SavedKey, fact: []const u8, arena: std.mem.Allocator, lost: *std.ArrayList(Report.Lost), names: RefNames) (Error || error{KeyLost})!value.Key {
     switch (d.key) {
@@ -334,7 +342,7 @@ fn keyOf(d: schema_.Decl, key: SavedKey, fact: []const u8, arena: std.mem.Alloca
                     return error.KeyLost;
                 },
             },
-            .item => return error.BadKind,
+            .item => unreachable, // unreachable: `keyedAlike` passed a fact kept per thing
         },
         .items => |items| switch (key) {
             .item => |name| {
@@ -342,7 +350,7 @@ fn keyOf(d: schema_.Decl, key: SavedKey, fact: []const u8, arena: std.mem.Alloca
                 try lost.append(arena, .{ .fact = fact, .item = name });
                 return error.KeyLost;
             },
-            .ref => return error.BadKind,
+            .ref => unreachable, // unreachable: `keyedAlike` passed a fact kept per item
         },
         .none => unreachable, // unreachable: only a fact kept per thing has keys
     }
@@ -688,4 +696,38 @@ test "a saved text that is not UTF-8 is refused, whatever form it was read from"
     defer arena.deinit();
     try expect.failure(error.NotUtf8, restoreSaved(&m, arena.allocator(), testing.player_scope, true, &.{.{ .name = "name", .value = .{ .text = "Zo\xeb" } }}, &.{}, .none));
     try std.testing.expectEqualStrings("Iris", m.get(testing.name).text);
+}
+
+test "a fact kept per something else since it was saved is dropped, and the rest of the scope is restored" {
+    const gpa = std.testing.allocator;
+    const world: ScopeId = .fromRaw(0);
+    const per_person: schema_.KeyDecl = .{ .ref = "person" };
+    const per_mood: schema_.KeyDecl = .{ .items = &.{ "calm", "angry" } };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    for ([_][2]schema_.KeyDecl{ .{ per_person, per_mood }, .{ per_mood, per_person }, .{ per_person, .none } }) |change| {
+        const was: schema_.Schema = .{ .scopes = &.{"world"}, .facts = &.{
+            .{ .name = "met", .scope = world, .kind = .boolean },
+            .{ .name = "opinion", .scope = world, .kind = .int, .key = change[0] },
+        } };
+        const now: schema_.Schema = .{ .scopes = &.{"world"}, .facts = &.{
+            .{ .name = "met", .scope = world, .kind = .boolean },
+            .{ .name = "opinion", .scope = world, .kind = .int, .key = change[1] },
+        } };
+        var m: Memory = try .init(gpa, was);
+        defer m.deinit();
+        try m.set(.fromRaw(0), .{ .boolean = true });
+        try m.setKey(.fromRaw(1), 1, .{ .int = -50 });
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try write(&m, &out.writer, world, 1);
+        var patched: Memory = try .init(gpa, now);
+        defer patched.deinit();
+        const report = try read(&patched, arena.allocator(), world, 2, out.written());
+        try std.testing.expect(patched.get(.fromRaw(0)).boolean);
+        try expect.equal(@as(usize, 1), report.dropped.len);
+        try std.testing.expectEqualStrings("opinion", report.dropped[0]);
+        try expect.equal(@as(usize, 1), report.added.len);
+        try std.testing.expectEqualStrings("opinion", report.added[0]);
+    }
 }
