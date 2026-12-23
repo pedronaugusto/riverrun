@@ -468,13 +468,13 @@ pub fn restart(p: *Play) error{OutOfMemory}!void {
 
 fn begin(p: *Play) GiveError!void {
     const l = p.loaded;
+    // what the inputs taken again name makes its own
+    p.stand_ins.clearRetainingCapacity();
     try l.fresh();
     p.waiting = null;
     p.hand = null;
     p.owed.clearRetainingCapacity();
     p.owed_given = 0;
-    // what the inputs taken again name makes its own
-    p.stand_ins.clearRetainingCapacity();
     p.choosing = &.{};
     p.section = null;
     p.part = null;
