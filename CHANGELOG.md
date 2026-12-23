@@ -14,6 +14,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   refused when the graph is read.
 - A scene that opens with its first part is come back to at that part: a flow to the scene that uses up its choices
   reaches what follows them, and is told of where it runs off.
+- The checker finds which sections lead back to each other in one walk over the story's flows, so a story of thousands
+  of sections is checked as fast, for its size, as a small one.
 
 ## [0.1.1] - 2026-12-20
 

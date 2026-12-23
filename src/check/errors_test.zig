@@ -451,6 +451,31 @@ test "a scene that opens with its first part is come back to there: a flow to th
     try off.only(.err, 5, 3, "the part `browse` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere");
 }
 
+test "a way back by way of thousands of sections is found, each flow among them looked at once" {
+    const sections = 4000;
+    for ([_]bool{ true, false }) |back| {
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(std.testing.allocator);
+        // a choice whose way goes through every other section, and back or not
+        try text.appendSlice(std.testing.allocator, "== s0\n* Go.\n  -> s1\nBack again.\n-> end\n");
+        for (1..sections) |i| {
+            const row = try std.testing.allocator.print("== s{d}\n-> s{d}\n", .{ i, i + 1 });
+            defer std.testing.allocator.free(row);
+            try text.appendSlice(std.testing.allocator, row);
+        }
+        const last = try std.testing.allocator.print("== s{d}\n-> {s}\n", .{ sections, if (back) "s0" else "end" });
+        defer std.testing.allocator.free(last);
+        try text.appendSlice(std.testing.allocator, last);
+        var o = try checkOne(text.items, .{ .entries = &.{"s0"} });
+        defer o.deinit();
+        if (back) {
+            try expect.equal(@as(usize, 0), o.diags.list.items.len);
+        } else {
+            try o.only(.warning, 4, 1, "nothing reaches this: the story always goes elsewhere before it");
+        }
+    }
+}
+
 test "a gather or a condition with a choice on its row checks: a gather's choice is the first of the point the choices after it go on" {
     var o = try checkOne(
         \\facts:

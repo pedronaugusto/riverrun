@@ -89,8 +89,9 @@ fn find(c: *const Checker, scope: exprs.Scope, name: []const u8) ?sym.Target {
 
 /// Run once every flow is resolved and every tag checked.
 pub fn run(c: *Checker) Error!void {
-    for (0..c.sections.items.len) |i| try ends(c, sym.idOf(sym.SectionId, i));
-    try reach(c);
+    const between: Between = try .init(c);
+    for (0..c.sections.items.len) |i| try ends(c, &between, sym.idOf(sym.SectionId, i));
+    try reach(c, &between);
     var it = c.returns.iterator();
     while (it.next()) |r| {
         const s = c.section(r.key_ptr.*);
@@ -101,11 +102,101 @@ pub fn run(c: *Checker) Error!void {
     };
 }
 
-fn ends(c: *Checker, id: sym.SectionId) Error!void {
+/// The flows from section to section and the tags that lead, for the whole story: each section's own found by
+/// looking it up, and the sections that lead to each other known by one walk over them all.
+const Between = struct {
+    /// By the section they leave.
+    edges: []const sym.Edge,
+    /// Each section's circle, by a number: two sections of one circle each lead to the other.
+    circle: []const u32,
+
+    fn init(c: *Checker) Error!Between {
+        const edges = try c.arena.dupe(sym.Edge, c.edges.items);
+        std.mem.sort(sym.Edge, edges, {}, struct {
+            fn less(_: void, a: sym.Edge, b: sym.Edge) bool {
+                return a.from.compare(b.from) == .lt;
+            }
+        }.less);
+        return .{ .edges = edges, .circle = try circles(c.arena, edges, c.sections.items.len) };
+    }
+
+    /// Whether `to`, which `from` goes to, leads back to it.
+    fn leadsBack(b: *const Between, from: sym.SectionId, to: sym.SectionId) bool {
+        return b.circle[from.raw()] == b.circle[to.raw()];
+    }
+
+    // Where the edges leaving `from` start among the sorted ones.
+    fn first(edges: []const sym.Edge, from: sym.SectionId) usize {
+        var lo: usize = 0;
+        var hi = edges.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (edges[mid].from.compare(from) == .lt) lo = mid + 1 else hi = mid;
+        }
+        return lo;
+    }
+
+    // The strongly connected sections of `n`, by Tarjan's walk: each section and each edge met once, the way walked
+    // kept in lists, so a story of any length is walked.
+    fn circles(arena: std.mem.Allocator, edges: []const sym.Edge, n: usize) Error![]const u32 {
+        const none = std.math.maxInt(u32);
+        const circle = try arena.alloc(u32, n);
+        @memset(circle, none);
+        // when each section was met, and the earliest met that it leads back to
+        const met = try arena.alloc(u32, n);
+        @memset(met, none);
+        const low = try arena.alloc(u32, n);
+        // the next edge to follow from each section on the way
+        const next = try arena.alloc(usize, n);
+        var way: std.ArrayList(sym.SectionId) = .empty;
+        // the sections met whose circle is not known yet
+        var open: std.ArrayList(sym.SectionId) = .empty;
+        var count: u32 = 0;
+        for (0..n) |i| {
+            if (met[i] != none) continue;
+            try way.append(arena, sym.idOf(sym.SectionId, i));
+            while (way.items.len > 0) {
+                const at = way.items[way.items.len - 1];
+                const a = at.raw();
+                if (met[a] == none) {
+                    met[a] = count;
+                    low[a] = count;
+                    count += 1;
+                    next[a] = first(edges, at);
+                    try open.append(arena, at);
+                }
+                if (next[a] < edges.len and edges[next[a]].from.eql(at)) {
+                    const to = edges[next[a]].to;
+                    next[a] += 1;
+                    if (met[to.raw()] == none) {
+                        try way.append(arena, to);
+                    } else if (circle[to.raw()] == none) {
+                        low[a] = @min(low[a], met[to.raw()]);
+                    }
+                    continue;
+                }
+                way.items.len -= 1;
+                if (way.items.len > 0) {
+                    const before = way.items[way.items.len - 1].raw();
+                    low[before] = @min(low[before], low[a]);
+                }
+                if (low[a] != met[a]) continue;
+                // the first met of its circle: the circle is every section still open from it on
+                while (open.pop()) |s| {
+                    circle[s.raw()] = met[a];
+                    if (s.eql(at)) break;
+                }
+            }
+        }
+        return circle;
+    }
+};
+
+fn ends(c: *Checker, between: *const Between, id: sym.SectionId) Error!void {
     const s = c.section(id);
     // first every way the flow can take, to know where each choice point can be come back to; then the ways again,
     // each point passed where its choices can be used up, reporting what runs off and what nothing reaches
-    var g: Graph = try .init(c, id);
+    var g: Graph = try .init(c, between, id);
     for ([_]bool{ true, false }) |first| {
         g.first = first;
         const node = s.node;
@@ -140,6 +231,7 @@ fn ends(c: *Checker, id: sym.SectionId) Error!void {
 /// parts); where the flow can go from each, and which entries each choice point can be reached from.
 const Graph = struct {
     c: *Checker,
+    between: *const Between,
     section: sym.SectionId,
     /// The first walk, which only gathers the edges and what reaches each point, every point passed that can be.
     first: bool = true,
@@ -149,12 +241,12 @@ const Graph = struct {
     edges: std.ArrayList(struct { from: usize, to: usize, far: bool }) = .empty,
     reach: std.AutoHashMapUnmanaged(*const ast.Stmt, std.bit_set.Dynamic) = .empty,
 
-    fn init(c: *Checker, id: sym.SectionId) Error!Graph {
+    fn init(c: *Checker, between: *const Between, id: sym.SectionId) Error!Graph {
         const s = c.section(id);
         var labels: std.ArrayList(sym.LabelId) = .empty;
         try labels.appendSlice(c.arena, s.labels);
         for (s.parts) |p| try labels.appendSlice(c.arena, p.labels);
-        return .{ .c = c, .section = id, .count = 1 + s.parts.len + labels.items.len, .labels = labels.items };
+        return .{ .c = c, .between = between, .section = id, .count = 1 + s.parts.len + labels.items.len, .labels = labels.items };
     }
 
     fn entryOfLabel(g: *const Graph, l: sym.LabelId) usize {
@@ -176,7 +268,7 @@ const Graph = struct {
                     .end => null,
                     .label => |l| .{ .at = g.entryOfLabel(l), .far = false },
                     .part => |p| if (p.section.eql(g.section)) .{ .at = 1 + @as(usize, p.index), .far = false } else null,
-                    .section => |to| if (to.eql(g.section)) .{ .at = 0, .far = false } else if (leadsTo(c, to, g.section)) .{ .at = 0, .far = true } else null,
+                    .section => |to| if (to.eql(g.section)) .{ .at = 0, .far = false } else if (g.between.leadsBack(g.section, to)) .{ .at = 0, .far = true } else null,
                 },
                 else => null,
             },
@@ -423,27 +515,7 @@ fn closable(c: *const Checker, ch: *const ast.Choice) bool {
     return verdict(c, &k) != .yes;
 }
 
-// Whether the flow can go from section `from` to section `to` by the story's flows and the tags that lead.
-fn leadsTo(c: *Checker, from: sym.SectionId, to: sym.SectionId) bool {
-    if (from.eql(to)) return true;
-    const n = c.sections.items.len;
-    var seen = std.bit_set.Dynamic.initEmpty(c.arena, n) catch return true;
-    var queue: std.ArrayList(sym.SectionId) = .empty;
-    queue.append(c.arena, from) catch return true;
-    seen.set(from.raw());
-    var head: usize = 0;
-    while (head < queue.items.len) : (head += 1) {
-        const at = queue.items[head];
-        for (c.edges.items) |e| if (e.from.eql(at) and !seen.isSet(e.to.raw())) {
-            if (e.to.eql(to)) return true;
-            seen.set(e.to.raw());
-            queue.append(c.arena, e.to) catch return true;
-        };
-    }
-    return false;
-}
-
-fn reach(c: *Checker) Error!void {
+fn reach(c: *Checker, between: *const Between) Error!void {
     const n = c.sections.items.len;
     if (n == 0) return;
     var reached = try std.bit_set.Dynamic.initEmpty(c.arena, n);
@@ -475,16 +547,11 @@ fn reach(c: *Checker) Error!void {
         reached.set(id.raw());
         try queue.append(c.arena, id);
     };
-    const edges = try c.arena.dupe(sym.Edge, c.edges.items);
-    std.mem.sort(sym.Edge, edges, {}, struct {
-        fn less(_: void, a: sym.Edge, b: sym.Edge) bool {
-            return a.from.compare(b.from) == .lt;
-        }
-    }.less);
+    const edges = between.edges;
     var head: usize = 0;
     while (head < queue.items.len) : (head += 1) {
         const from = queue.items[head];
-        var k = lowerBound(edges, from);
+        var k = Between.first(edges, from);
         while (k < edges.len and edges[k].from.eql(from)) : (k += 1) {
             const to = edges[k].to;
             if (reached.isSet(to.raw())) continue;
@@ -495,14 +562,4 @@ fn reach(c: *Checker) Error!void {
     for (c.sections.items, 0..) |s, i| if (!reached.isSet(i)) {
         try c.err(s.node.name.span, "nothing reaches `{s}` from where the story starts", .{s.name});
     };
-}
-
-fn lowerBound(edges: []const sym.Edge, from: sym.SectionId) usize {
-    var lo: usize = 0;
-    var hi = edges.len;
-    while (lo < hi) {
-        const mid = lo + (hi - lo) / 2;
-        if (edges[mid].from.compare(from) == .lt) lo = mid + 1 else hi = mid;
-    }
-    return lo;
 }
