@@ -21,7 +21,7 @@ pub const SetError = error{
     OutOfMemory,
     /// The value is not of the fact's kind.
     WrongKind,
-    /// A `one of` or an item past the fact's items.
+    /// A `one of` or an item past the fact's items, or a key past the items it is kept per.
     ItemOutOfRange,
     TextTooLong,
     /// A text that is not UTF-8.

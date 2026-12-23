@@ -134,7 +134,11 @@ pub const Memory = struct {
 
     pub fn setKey(m: *Memory, fact: FactId, key: Key, v: Value) SetError!void {
         const d = m.schema.decl(fact);
-        if (d.key == .none) return error.WrongKey;
+        switch (d.key) {
+            .none => return error.WrongKey,
+            .items => |items| if (key >= items.len) return error.ItemOutOfRange,
+            .ref => {},
+        }
         try check(d, v);
         const map = &m.keyed[fact.raw()];
         if (map.get(key)) |have| {
@@ -282,6 +286,7 @@ test "a fact kept per thing holds a value only for the keys set, each with its o
     const per_person: Schema = .{ .scopes = &.{"world"}, .facts = &.{
         .{ .name = "opinion", .scope = world, .kind = .int, .key = .{ .ref = "person" } },
         .{ .name = "met", .scope = world, .kind = .boolean },
+        .{ .name = "mood", .scope = world, .kind = .boolean, .key = .{ .items = &.{ "calm", "angry" } } },
     } };
     var m: Memory = try .init(gpa, per_person);
     defer m.deinit();
@@ -296,6 +301,9 @@ test "a fact kept per thing holds a value only for the keys set, each with its o
     try expect.equal(@as(u64, 0), s.keyStamp(opinion, 11));
     try expect.failure(error.WrongKey, s.set(opinion, .{ .int = 1 }));
     try expect.failure(error.WrongKey, s.setKey(.fromRaw(1), 7, .{ .boolean = true }));
+    // a fact kept per item holds one for its items alone
+    try s.setKey(.fromRaw(2), 1, .{ .boolean = true });
+    try expect.failure(error.ItemOutOfRange, s.setKey(.fromRaw(2), 2, .{ .boolean = true }));
     _ = try store_.apply(s, .{ .change = .{ .fact = opinion, .key = 7, .by = 10 } });
     try expect.equal(@as(i64, -40), s.getKey(opinion, 7).int);
     // a reset changes every key it takes a value from, and each is stamped so
