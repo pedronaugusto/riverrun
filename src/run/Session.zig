@@ -179,10 +179,11 @@ pub fn next(s: *Session, id: FlowId) Error!Step {
         const at = f.at orelse {
             if (try s.handBack(f)) continue;
             f.ended = true;
+            f.told = null;
             return .end;
         };
         if (try s.walk(f, at)) |step| {
-            f.told = at;
+            f.told = if (step == .end) null else at;
             return step;
         }
     }

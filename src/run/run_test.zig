@@ -80,6 +80,7 @@ test "kitchen_1985 is told step by step: lines, choices open and closed, a gathe
     try expect.equal(@as(usize, 3), offered.len);
     try std.testing.expect(offered[0].open and !offered[1].open and offered[2].open);
     try std.testing.expectEqualStrings("You could still play, Dad.", offered[1].text);
+    try std.testing.expect(try s.told(flow) != null);
     try expect.failure(error.AwaitingChoice, s.next(flow));
     try expect.failure(error.ChoiceClosed, s.choose(flow, 1));
     try expect.failure(error.NoSuchChoice, s.choose(flow, 3));
@@ -102,6 +103,7 @@ test "kitchen_1985 is told step by step: lines, choices open and closed, a gathe
     const board = (try s.next(flow)).effects;
     try expect.equal(@as(u16, 1), board[0].set.value.one_of);
     try t.expectEnd(0);
+    try expect.equal(@as(?story.NodeId, null), try s.told(flow));
     try t.expectEnd(0);
     try expect.equal(@as(i64, 2), t.memory.get(t.fact("visits:kitchen_1985.ask")).int);
 }
@@ -296,7 +298,10 @@ test "a call returns to the step after it, and an interruption to where the flow
     const flow: Session.FlowId = .fromRaw(0);
     try s.start(flow, t.section("main"));
     for ([_][]const u8{ "one", "two", "three" }) |w| try t.expectLine(0, w);
+    try std.testing.expect(try s.told(flow) != null);
     try t.expectEnd(0);
+    // told out of steps, not by an end written
+    try expect.equal(@as(?story.NodeId, null), try s.told(flow));
 
     try s.start(flow, t.section("main"));
     try t.expectLine(0, "one");
