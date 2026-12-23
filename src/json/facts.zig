@@ -104,7 +104,7 @@ fn fill(arena: std.mem.Allocator, d: value.Decl, v: Value, e: anytype) !void {
 
 /// Restores `scope` from its JSON form, as `Memory.restore` does from bytes.
 pub fn read(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, story_hash: u64, bytes: []const u8) ReadError!snapshot.Report {
-    const doc = strand.json.parseLeaky(Document, arena, bytes, .{}, .{}) catch |err| switch (err) {
+    const doc = strand.json.parseLeaky(Document, arena, bytes, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.Malformed,
     };
