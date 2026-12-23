@@ -412,6 +412,7 @@ pub fn give(p: *Play, input: Input) GiveError!void {
 /// (`restart`, `back`). Refused, with `refusal` saying why, where one is a choice or an outcome, or is refused as an
 /// input would be; then none is kept.
 pub fn startWith(p: *Play, inputs_: []const Input) GiveError!void {
+    p.given = &.{};
     _ = p.given_arena.reset(.retain_capacity);
     const kept = try p.given_arena.allocator().alloc(Input, inputs_.len);
     for (kept, inputs_) |*k, i| {

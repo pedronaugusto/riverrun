@@ -954,6 +954,31 @@ test "an input refused while choices wait leaves them on offer as they were" {
     try std.testing.expect((try p.next()).? == .end);
 }
 
+test "what a story starts with is forgotten once another start is refused" {
+    var h: Held = undefined;
+    try h.init(plain,
+        \\facts:
+        \\  met: bool   (game)
+        \\== a
+        \\* { met } Look.
+        \\  -> end
+        \\* Leave.
+        \\  -> end
+    );
+    defer h.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const met = h.loaded.story.factNamed("met").?;
+    while (try h.p.next()) |_| {}
+    var why: []const u8 = "";
+    const input = (try script.read(arena.allocator(), &h.p, ":set met = true", &why)).?.input;
+    try h.p.startWith(&.{input});
+    try std.testing.expect(h.loaded.memory.get(met).boolean);
+    try expect.failure(error.Refused, h.p.startWith(&.{ input, .{ .choose = 1 } }));
+    try h.p.restart();
+    try std.testing.expect(!h.loaded.memory.get(met).boolean);
+}
+
 test "what a play tells is read until the next input, however much is told after it" {
     var h: Held = undefined;
     try h.init(plain,
