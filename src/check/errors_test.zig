@@ -854,6 +854,32 @@ test "another module's names are reached qualified" {
     try o.only(.err, 3, 3, "nothing is called `met`: no fact or constant");
 }
 
+test "a section's own fact is named outside it where a module has the section's name and no such fact" {
+    var o: Outcome = .{ .arena = .init(std.testing.allocator), .diags = .{} };
+    defer o.deinit();
+    const a = o.arena.allocator();
+    const files = try a.alloc(syntax.ast.File, 2);
+    o.files = files;
+    files[0] = try syntax.parse(a, std.testing.allocator, &o.diags, 0, "harbour.river",
+        \\module harbour
+        \\facts:
+        \\  met: bool   (game)
+        \\== letter
+        \\-> end
+    );
+    files[1] = try syntax.parse(a, std.testing.allocator, &o.diags, 1, "main.river",
+        \\== harbour (quest)
+        \\= asked
+        \\== start
+        \\{ harbour.asked and harbour.met } Asked.
+        \\{ harbour.lost } Lost.
+        \\-> harbour.letter
+    );
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+    o.checked = try check.run(std.testing.allocator, &o.diags, files, .{ .kinds = &.{quest_kind} });
+    try o.only(.err, 5, 3, "nothing is called `harbour.lost`: no fact or constant");
+}
+
 test "an int changes by an int; a set by one of its items" {
     var o = try checkOne(
         \\facts:

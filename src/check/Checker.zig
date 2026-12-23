@@ -290,7 +290,8 @@ pub fn moduleNamed(c: *const Checker, name: []const u8) ?sym.ModuleId {
     return null;
 }
 
-/// A name in the expression namespace as `module` sees it; `other.name` is looked up in module `other` alone.
+/// A name in the expression namespace as `module` sees it; `other.name` is module `other`'s, or else what a section
+/// `other` declares within it.
 pub fn valueNamed(c: *const Checker, module: sym.ModuleId, name: []const u8) ?sym.Named {
     return qualified(c, sym.Named, &c.value_names, module, name);
 }
@@ -302,8 +303,11 @@ pub fn sectionNamed(c: *const Checker, module: sym.ModuleId, name: []const u8) ?
 
 fn qualified(c: *const Checker, comptime V: type, names: *const sym.Names(V), module: sym.ModuleId, name: []const u8) ?V {
     const dot = std.mem.findScalar(u8, name, '.') orelse return names.find(module, name);
-    if (c.moduleNamed(name[0..dot])) |other| return names.map.get(.{ .module = other, .name = name[dot + 1 ..] });
-    // what a section declares within it, `quest.stage`, is named so in the section's module
+    if (c.moduleNamed(name[0..dot])) |other| {
+        if (names.map.get(.{ .module = other, .name = name[dot + 1 ..] })) |v| return v;
+    }
+    // what a section declares within it, `quest.stage`, is named so in the section's module, a module of the
+    // section's name or not
     return names.find(module, name);
 }
 

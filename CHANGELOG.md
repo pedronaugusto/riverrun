@@ -72,6 +72,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - What `Play.next` returns is valid until the next input, a line and an effects step told before others among them.
 - A play follows a tag that leads on from the section the flow ended in, one that ends in effects or in a call among
   them, and tells a heading where effects or an action are the first of a section.
+- A section's own fact is named outside it, `harbour.asked`, where a module has the section's name too and no fact of
+  that one.
 
 ## [0.1.1] - 2026-12-20
 
