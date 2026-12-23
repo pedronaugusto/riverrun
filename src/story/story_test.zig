@@ -266,6 +266,45 @@ test "a pool that gives more at once than a story holds is refused, built or rea
     try expect.failure(error.PickTooLarge, b.bytes(gpa));
 }
 
+test "a long condition is one step's, a candidate one section's, and the blocks a story carries are counted" {
+    const gpa = std.testing.allocator;
+    // `true and true and …`, as long as a shared one may be, then longer
+    for ([_]usize{ 31, 32 }) |links| {
+        var b: Builder = try .init(gpa);
+        defer b.deinit();
+        var terms: std.ArrayList(format.Term) = .empty;
+        defer terms.deinit(gpa);
+        try terms.append(gpa, .of(.true, 0));
+        for (0..links) |_| try terms.appendSlice(gpa, &.{ .of(.true, 0), .of(.@"and", 0) });
+        const when = try b.expr(terms.items);
+        const talk = try b.section(.{ .name = "talk", .visits = try b.visits("talk") });
+        const last = try b.node(.{ .step = .{ .branch = .{ .cond = when, .then = null, .otherwise = null } } });
+        b.enter(talk, last);
+        gpa.free(try b.bytes(gpa));
+        b.enter(talk, try b.node(.{ .step = .{ .branch = .{ .cond = when, .then = last, .otherwise = null } } }));
+        if (when.len > format.max_shared) {
+            try expect.failure(error.BadExpression, b.bytes(gpa));
+        } else gpa.free(try b.bytes(gpa));
+    }
+
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const end = try b.node(.{ .step = .end });
+    const visits = try b.visits("one");
+    const seen = try b.state("one");
+    for ([_][]const u8{ "barks", "sighs" }) |pool| {
+        const p = try b.section(.{ .name = pool, .kind = .pool, .visits = visits });
+        try b.candidate(p, .{ .name = "one", .entry = end, .visits = visits, .seen = seen });
+    }
+    gpa.free(try b.bytes(gpa));
+    for (b.sections.items) |*s| s.candidates = .{ .start = 0, .len = 2 };
+    try expect.failure(error.OutOfRange, b.bytes(gpa));
+
+    var name: [8]u8 = undefined;
+    for (0..format.max_blocks) |i| try b.block(try std.mem.print(&name, "k{d}", .{i}), 1, "");
+    try expect.failure(error.TooManyBlocks, b.block("more", 1, ""));
+}
+
 test "an outcome is kept in a fact with one value: a call whose result is kept per thing is refused" {
     const gpa = std.testing.allocator;
     var b: Builder = try .init(gpa);

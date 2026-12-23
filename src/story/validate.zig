@@ -17,7 +17,8 @@ const none16 = format.none16;
 
 /// That `r` is a range of terms typed as a condition: what a package checks of the conditions its block names.
 pub fn condition(g: *const Graph, r: Range) Error!void {
-    try expr(g, r, .condition);
+    var long = g.len(.terms);
+    try expr(g, r, .condition, &long);
 }
 
 pub fn all(g: *const Graph) Error!void {
@@ -25,11 +26,13 @@ pub fn all(g: *const Graph) Error!void {
     try declarations(g);
     try externs(g);
     try reserved(g);
-    try sections(g);
-    try nodes(g);
-    try choices(g);
-    try texts(g);
-    try effects(g);
+    // what is left of the terms for ranges past a short one's: see `expr`
+    var long = g.len(.terms);
+    try sections(g, &long);
+    try nodes(g, &long);
+    try choices(g, &long);
+    try texts(g, &long);
+    try effects(g, &long);
     try tagTables(g);
     try extensions(g);
     try watches(g);
@@ -64,9 +67,11 @@ fn extensions(g: *const Graph) Error!void {
             if (b.returns != @backingInt(facts.Kind.int) or g.get(.facts, b.clock).role != @backingInt(facts.Role.clock)) return error.BadKind;
         }
     }
+    if (g.len(.blocks) > format.max_blocks) return error.TooManyBlocks;
     for (0..g.len(.blocks)) |i| {
         const b = g.get(.blocks, @intCast(i)); // safe: below a u32 count
         try nonEmptyName(g, b.name);
+        if (b.name.len > facts.max_name) return error.BadName;
         try range(g, .block_bytes, b.bytes);
         if (b.pad != 0) return error.BadNode;
         for (0..i) |k| {
@@ -232,8 +237,10 @@ fn reserved(g: *const Graph) Error!void {
     }
 }
 
-fn sections(g: *const Graph) Error!void {
+fn sections(g: *const Graph, long: *u32) Error!void {
     if (g.len(.sections) >= none) return error.OutOfRange;
+    // each candidate is one section's, so what all of them have fits the table
+    var candidates = g.len(.candidates);
     for (0..g.len(.sections)) |i| {
         const s = g.get(.sections, @intCast(i)); // safe: below a u32 count
         try nonEmptyName(g, s.name);
@@ -254,12 +261,16 @@ fn sections(g: *const Graph) Error!void {
                 if (s.pick == 0) return error.BadNode;
                 if (s.pick > format.max_pick) return error.PickTooLarge;
                 try range(g, .candidates, s.candidates);
+                if (s.candidates.len > candidates) return error.OutOfRange;
+                candidates -= s.candidates.len;
                 for (0..s.candidates.len) |k| if (g.get(.candidates, s.candidates.start + @as(u32, @intCast(k))).migrate != 0) return error.BadNode; // safe: below a u32 length
             },
             // a rules section's candidates are its rules, each fired on its own; it gives none at once
             .rules => {
                 if (s.pick != 1 or s.entry != none) return error.BadNode;
                 try range(g, .candidates, s.candidates);
+                if (s.candidates.len > candidates) return error.OutOfRange;
+                candidates -= s.candidates.len;
                 for (0..s.candidates.len) |k| {
                     const c = g.get(.candidates, s.candidates.start + @as(u32, @intCast(k))); // safe: below a u32 length
                     if (c.weight != 0 or c.migrate > g.get(.meta, 0).version) return error.BadNode;
@@ -271,7 +282,7 @@ fn sections(g: *const Graph) Error!void {
     for (0..g.len(.candidates)) |i| {
         const c = g.get(.candidates, @intCast(i)); // safe: below a u32 count
         try nonEmptyName(g, c.name);
-        if (c.when.len > 0) try expr(g, c.when, .condition);
+        if (c.when.len > 0) try expr(g, c.when, .condition, long);
         try range(g, .tags, c.tags);
         try index(g, .nodes, c.entry);
         try intFact(g, c.visits);
@@ -280,7 +291,7 @@ fn sections(g: *const Graph) Error!void {
     }
 }
 
-fn nodes(g: *const Graph) Error!void {
+fn nodes(g: *const Graph, long: *u32) Error!void {
     if (g.len(.nodes) >= none) return error.OutOfRange;
     for (0..g.len(.nodes)) |i| {
         const n = g.get(.nodes, @intCast(i)); // safe: below a u32 count
@@ -310,7 +321,7 @@ fn nodes(g: *const Graph) Error!void {
             },
             .branch => {
                 if (n.b == 0 or n.next != none) return error.BadNode;
-                try expr(g, .{ .start = n.a, .len = n.b }, .condition);
+                try expr(g, .{ .start = n.a, .len = n.b }, .condition, long);
                 try optionalNode(g, n.c);
                 try optionalNode(g, n.d);
             },
@@ -331,11 +342,11 @@ fn nodes(g: *const Graph) Error!void {
     }
 }
 
-fn choices(g: *const Graph) Error!void {
+fn choices(g: *const Graph, long: *u32) Error!void {
     for (0..g.len(.choices)) |i| {
         const c = g.get(.choices, @intCast(i)); // safe: below a u32 count
         try index(g, .texts, c.text);
-        if (c.cond.len > 0) try expr(g, c.cond, .condition);
+        if (c.cond.len > 0) try expr(g, c.cond, .condition, long);
         try range(g, .tags, c.tags);
         try index(g, .nodes, c.target);
         try intFact(g, c.visits);
@@ -343,7 +354,7 @@ fn choices(g: *const Graph) Error!void {
     }
 }
 
-fn texts(g: *const Graph) Error!void {
+fn texts(g: *const Graph, long: *u32) Error!void {
     for (0..g.len(.texts)) |i| {
         const t = g.get(.texts, @intCast(i)); // safe: below a u32 count
         if (t.line == 0) return error.OutOfRange;
@@ -355,15 +366,15 @@ fn texts(g: *const Graph) Error!void {
         switch (std.enums.fromInt(format.SlotKind, s.kind) orelse return error.BadKind) {
             .value => {
                 if (s.arity != 0 or s.state != none16) return error.BadNode;
-                try expr(g, s.expr, .value);
+                try expr(g, s.expr, .value, long);
             },
             .choose => {
                 if (s.arity != 2 or s.state != none16) return error.BadNode;
-                try expr(g, s.expr, .condition);
+                try expr(g, s.expr, .condition, long);
             },
             .plural, .gender => {
                 if (s.arity != 0 or s.state != none16) return error.BadNode;
-                try expr(g, s.expr, if (s.kind == @backingInt(format.SlotKind.plural)) .{ .of = .int } else .gender);
+                try expr(g, s.expr, if (s.kind == @backingInt(format.SlotKind.plural)) .{ .of = .int } else .gender, long);
             },
             .sequence, .cycle, .once, .shuffle => {
                 if (s.arity == 0 or s.expr.len != 0) return error.BadNode;
@@ -374,7 +385,7 @@ fn texts(g: *const Graph) Error!void {
     }
 }
 
-fn effects(g: *const Graph) Error!void {
+fn effects(g: *const Graph, long: *u32) Error!void {
     for (0..g.len(.effects)) |i| {
         const e = g.get(.effects, @intCast(i)); // safe: below a u32 count
         const k = std.enums.fromInt(format.EffectKind, e.kind) orelse return error.BadKind;
@@ -391,24 +402,24 @@ fn effects(g: *const Graph) Error!void {
         switch (k) {
             .set => {
                 const f = g.get(.facts, e.fact);
-                try expr(g, e.expr, if (per) .{ .keyed = .{ .key = keyTy(f), .value = tyOfFact(f) } } else .{ .of = tyOfFact(f) });
+                try expr(g, e.expr, if (per) .{ .keyed = .{ .key = keyTy(f), .value = tyOfFact(f) } } else .{ .of = tyOfFact(f) }, long);
             },
             .change => {
                 const f = g.get(.facts, e.fact);
                 if (f.kind != @backingInt(facts.Kind.int)) return error.BadKind;
-                try expr(g, e.expr, if (per) .{ .keyed = .{ .key = keyTy(f), .value = .int } } else .{ .of = .int });
+                try expr(g, e.expr, if (per) .{ .keyed = .{ .key = keyTy(f), .value = .int } } else .{ .of = .int }, long);
             },
             .add, .remove => {
                 const f = g.get(.facts, e.fact);
                 if (f.kind != @backingInt(facts.Kind.set_of)) return error.BadKind;
                 if (e.item >= enumLen(g, f.enumeration)) return error.OutOfRange;
-                if (per) try expr(g, e.expr, .{ .keyed = .{ .key = keyTy(f), .value = null } });
+                if (per) try expr(g, e.expr, .{ .keyed = .{ .key = keyTy(f), .value = null } }, long);
             },
             .call => {
                 try index(g, .externs, e.action);
                 const x = g.get(.externs, e.action);
                 if (x.action != 1) return error.BadKind;
-                try expr(g, e.expr, .{ .args = x.params });
+                try expr(g, e.expr, .{ .args = x.params }, long);
                 if (e.result != none16) {
                     try index(g, .facts, e.result);
                     // an outcome is written with no key, so the fact keeping it has one value
@@ -467,9 +478,14 @@ const Want = union(enum) {
     args: Range,
 };
 
-/// Checks that the terms of `r` evaluate to what `want` needs.
-fn expr(g: *const Graph, r: Range, want: Want) Error!void {
+/// Checks that the terms of `r` evaluate to what `want` needs. A short range may be shared; the long ones are taken
+/// from `long`, the terms left for them, so checking a story takes time as its size does.
+fn expr(g: *const Graph, r: Range, want: Want, long: *u32) Error!void {
     try range(g, .terms, r);
+    if (r.len > format.max_shared) {
+        if (r.len > long.*) return error.BadExpression;
+        long.* -= r.len;
+    }
     var stack: [format.max_stack]Ty = undefined;
     var n: usize = 0;
     for (0..r.len) |k| {

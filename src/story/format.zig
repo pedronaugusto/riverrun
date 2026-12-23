@@ -25,6 +25,11 @@ pub const max_slots = 32;
 pub const max_pick = 8;
 /// The deepest stack a condition or a list of arguments reaches.
 pub const max_stack = 64;
+/// The most terms of a range that shares them with another, and the most bytes of a template that does. Longer ones
+/// each have their own, so a reader checks a file in time as its size.
+pub const max_shared = 64;
+/// The most blocks a story carries.
+pub const max_blocks = 256;
 /// The most nested calls (`->>`) a cursor holds: the executor's bound.
 pub const max_call_depth = 64;
 

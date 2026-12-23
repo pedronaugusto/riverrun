@@ -341,6 +341,7 @@ pub const Builder = struct {
     pub fn block(b: *Builder, name: []const u8, version: u32, data: []const u8) Error!void {
         const n = try b.declName(name);
         for (b.blocks.items) |have| if (have.name.offset == n.offset and have.name.len == n.len) return error.DuplicateBlock;
+        if (b.blocks.items.len == format.max_blocks) return error.TooManyBlocks;
         if (b.block_bytes.items.len + data.len > format.max_bytes) return error.TooLarge;
         const start = try count(b.block_bytes.items.len);
         try b.block_bytes.appendSlice(b.gpa, data);

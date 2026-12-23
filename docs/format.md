@@ -429,14 +429,16 @@ Before it trusts a graph, a reader checks:
 3. Names: the names table is UTF-8, and every Str lies in it on character boundaries.
 4. Bounds: at most 32 scopes, 65,535 facts, 256 items an enumeration, 32 choices at a
    point, 32 slots a text, 8 candidates a pool gives at once; the cast, externs, enums
-   and kinds below 65,535 records.
+   and kinds below 65,535 records; 256 blocks.
 5. Every index in range, and every enumeration tag (kind, role, node, slot, effect,
    section kind) a known value; a clock an int; a stamp a query's, keying only its
    parameters; a builtin's return a boolean or an int; block names unique.
 6. Kinds: an enumeration exactly where the kind needs one; visit counts, states,
    seed and turn int facts; seed and turn of role `state` in the reserved scope, which
    is named `story`.
-7. Every term range typed for its place, as in *Terms*, the stack never past 64.
+7. Every term range typed for its place, as in *Terms*, the stack never past 64. Ranges of
+   at most 64 terms may share them; the longer ones together fit the table, as each has its
+   own. So does every section's candidates.
 8. Every node's, effect's and slot's fields as their kind says, unused ones zero.
 9. A scene's entry present; a pool's pick 1 to 8; a rules section's pick one and its entry `none`; a part
    part of another section of its kind, a scene or a registered kind, which is no part.

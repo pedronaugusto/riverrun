@@ -55,12 +55,18 @@ pub const Strings = struct {
         if (!tables.validName(text, t.get(.meta, 0).locale)) return error.BadName;
         if (t.len(.entries) != t.len(.ids)) return error.BadTable;
         var last: u64 = 0;
+        // what is left of the bytes for templates past a short one's, so they are checked in time as the table's size
+        var long = text.len;
         for (0..t.len(.ids)) |i| {
             const id = t.get(.ids, @intCast(i)); // safe: below a u32 count
             if (id <= last) return error.Unsorted;
             last = id;
             const e = t.get(.entries, @intCast(i)); // safe: below a u32 count
             if (!tables.validName(text, e.id_text) or !tables.validName(text, e.template)) return error.BadName;
+            if (e.template.len > format.max_shared) {
+                if (e.template.len > long) return error.BadTemplate;
+                long -= e.template.len;
+            }
             templates.validate(str(text, e.template), null) catch return error.BadTemplate;
         }
         return .{ .t = t };
@@ -208,4 +214,24 @@ test "a string table finds lines by id, and refuses an id given twice" {
         .{ .id = a, .id_text = "kitchen_1985.go", .template = "Go." },
         .{ .id = a, .id_text = "kitchen_1985.go", .template = "Vai." },
     }, "pt", 7));
+}
+
+test "a long template is one line's, and a short one may be shared" {
+    const gpa = std.testing.allocator;
+    var text: [3 + format.max_shared + 1]u8 = @splat('a');
+    @memcpy(text[0..3], "enk");
+    const meta = [_]Meta{.{ .story = 7, .locale = .{ .offset = 0, .len = 2 } }};
+    for ([_]u32{ format.max_shared, format.max_shared + 1 }) |len| {
+        const entry: Entry = .{ .id_text = .{ .offset = 2, .len = 1 }, .template = .{ .offset = 3, .len = len } };
+        const bytes = try tables.assemble(gpa, magic, &.{
+            tables.part(Meta, &meta),
+            tables.part(u8, &text),
+            tables.part(u64, &.{ 1, 2 }),
+            tables.part(Entry, &.{ entry, entry }),
+        });
+        defer gpa.free(bytes);
+        if (len > format.max_shared) {
+            try expect.failure(error.BadTemplate, Strings.init(bytes, .{}));
+        } else try expect.equal(@as(u32, 2), (try Strings.init(bytes, .{})).len());
+    }
 }
