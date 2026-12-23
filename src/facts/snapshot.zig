@@ -321,6 +321,7 @@ fn apply(m: *Memory, scope: ScopeId, staged: []Staged) Error!void {
         m.values[st.id.raw()] = st.value;
         if (!st.value.eql(m.schema.decl(st.id).start())) m.changes.mark(st.id);
     }
+    for (m.schema.facts, 0..) |d, i| if (d.scope.eql(scope)) m.changes.putBack(.fromRaw(@intCast(i))); // safe: validated to max_facts
 }
 
 // Whether every key saved is of the sort the fact is kept per now: things, or items.

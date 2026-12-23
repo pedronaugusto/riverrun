@@ -28,6 +28,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   restored, that fact dropped and reported as one of another kind is; the snapshot was refused whole.
 - A scope reset or restored wakes the conditions that read one key of a fact kept per thing, when it takes that key's
   value away: `Memory` stamps the key as changed then.
+- `since_changed` goes on from where a save left it when a scope is restored under a live `Watch` or `Rules`, rather
+  than starting again from nothing. A store of the host's own calls `Changes.putBack` for each fact a restore gives
+  back.
 
 ## [0.1.1] - 2026-12-20
 

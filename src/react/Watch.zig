@@ -421,9 +421,12 @@ fn markChanged(w: *Watch) Error!void {
 
 // One fact that changed, for one key where the store said which: what reads it is marked.
 fn changedOne(w: *Watch, f: FactId, key: ?facts.Key, before: u64) Error!void {
-    // a fact `since_changed` watches keeps the clock's value at its change, before anything reads it
+    // a fact `since_changed` watches keeps the clock's value at its change, before anything reads it; one a restore
+    // gave back, or whose kept value it gave back since, changed when the save says it did
+    const changes = w.store.changes();
     for (w.changes_of[f.raw()].items) |ci| {
         const c = w.story.change(ci);
+        if (!changes.changedSinceRestored(f) or changes.restored[c.at.raw()] >= changes.stamps[f.raw()]) continue;
         try w.store.set(c.at, .{ .int = w.store.get(c.clock).int });
     }
     for (w.by_fact[f.raw()].items) |ci| w.marked.set(ci);
@@ -515,6 +518,7 @@ fn file(w: *Watch, c: *Cond, id: u32, also: []const Read) Error!void {
             .since_changed => {
                 const ch = w.story.change(t.arg);
                 try fileFact(w, at, ch.fact);
+                try fileFact(w, at, ch.at);
                 try fileFact(w, at, ch.clock);
             },
             .role => try w.fileRole(at, .fromRaw(@intCast(t.arg))), // safe: validated to a fact id
@@ -592,8 +596,13 @@ fn comparisons(w: *Watch, at: Filing, compared: *std.bit_set.Dynamic) Error!void
         if (clocks != 1) continue;
         const sign = linear(w.story, terms.start, begin, left, right, 1, only.?) orelse linear(w.story, terms.start, begin, right, @intCast(k), -1, only.?) orelse continue; // safe: below a u32 length
         const term = w.story.term(terms.start + only.?);
-        // a change of the fact `since_changed` reads moves where the comparison flips, so the fact wakes it too
-        if (term.op == .since_changed) try fileFact(w, at, w.story.change(term.arg).fact);
+        // a change of the fact `since_changed` reads moves where the comparison flips, so the fact wakes it too, and
+        // the clock's value kept for it, which a restore gives back
+        if (term.op == .since_changed) {
+            const ch = w.story.change(term.arg);
+            try fileFact(w, at, ch.fact);
+            try fileFact(w, at, ch.at);
+        }
         var t: Threshold = .{
             .clock = w.clockOf(terms.start + only.?).?,
             .op = op.op,

@@ -399,3 +399,42 @@ test "a scope reset or restored wakes what reads one key of a fact kept per thin
     try expect.equal(@as(usize, 1), restored.len);
     try std.testing.expect(!restored[0].holds);
 }
+
+test "since_changed goes on from where a save left it, restored under a live watch" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const seconds = try b.fact(.{ .name = "seconds", .scope = world, .kind = .int, .role = .clock });
+    const honor = try b.fact(.{ .name = "honor", .scope = world, .kind = .int });
+    const when = try b.expr(&.{ .of(.since_changed, try b.sinceChanged(honor, seconds)), .of(.int, try b.int(10)), .of(.ge, 0) });
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer w.deinit();
+    _ = try w.add(when, 0, .{});
+    try f.memory.set(honor, .{ .int = 3 });
+    try std.testing.expect(!(try w.step())[0].holds);
+    // saved six seconds after honor changed
+    try f.memory.set(seconds, .{ .int = 6 });
+    _ = try w.step();
+    var saved: [2]std.Io.Writer.Allocating = .{ .init(gpa), .init(gpa) };
+    defer for (&saved) |*s| s.deinit();
+    const scopes = [_]facts.ScopeId{ world, f.story.reservedScope() };
+    for (scopes, &saved) |scope, *s| try facts.snapshot.write(&f.memory, &s.writer, scope, f.story.hash());
+    try f.memory.set(seconds, .{ .int = 20 });
+    try f.memory.set(honor, .{ .int = 1 });
+    try std.testing.expect(!(try w.step())[0].holds);
+    for (scopes, &saved) |scope, *s| _ = try facts.snapshot.read(&f.memory, f.arena.allocator(), scope, f.story.hash(), s.written());
+    try std.testing.expect(!(try w.step())[0].holds);
+    // four seconds on, ten have passed since it changed
+    try f.memory.set(seconds, .{ .int = 9 });
+    try expect.equal(@as(usize, 0), (try w.step()).len);
+    try f.memory.set(seconds, .{ .int = 10 });
+    try std.testing.expect((try w.step())[0].holds);
+    // changed again, it counts from there; the story's own scope restored alone gives back when it last changed
+    try f.memory.set(honor, .{ .int = 5 });
+    try std.testing.expect(!(try w.step())[0].holds);
+    _ = try facts.snapshot.read(&f.memory, f.arena.allocator(), scopes[1], f.story.hash(), saved[1].written());
+    try std.testing.expect((try w.step())[0].holds);
+}

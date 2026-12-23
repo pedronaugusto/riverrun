@@ -29,6 +29,8 @@ pub const Mark = struct { fact: FactId, key: ?value.Key = null };
 
 pub const Changes = struct {
     stamps: []u64,
+    /// By fact: the latest stamp when a restore last gave it its value.
+    restored: []u64,
     clock: u64 = 0,
     /// The latest marks, the one at stamp `t` at `t % log_size`.
     log: []Mark,
@@ -37,11 +39,15 @@ pub const Changes = struct {
         const stamps = try gpa.alloc(u64, facts);
         errdefer gpa.free(stamps);
         @memset(stamps, 0);
-        return .{ .stamps = stamps, .log = try gpa.alloc(Mark, log_size) };
+        const restored = try gpa.alloc(u64, facts);
+        errdefer gpa.free(restored);
+        @memset(restored, 0);
+        return .{ .stamps = stamps, .restored = restored, .log = try gpa.alloc(Mark, log_size) };
     }
 
     pub fn deinit(c: *Changes, gpa: std.mem.Allocator) void {
         gpa.free(c.stamps);
+        gpa.free(c.restored);
         gpa.free(c.log);
         c.* = undefined;
     }
@@ -57,6 +63,17 @@ pub const Changes = struct {
     pub fn markKey(c: *Changes, fact: FactId, key: value.Key) void {
         c.mark(fact);
         c.log[slot(c.clock)].key = key;
+    }
+
+    /// Called by a store once `fact` holds the value a save gave back to it, any mark for it made: what reads it is
+    /// told as of any change, while what counts from the fact's last change goes on counting from where the save did.
+    pub fn putBack(c: *Changes, fact: FactId) void {
+        c.restored[fact.raw()] = c.clock;
+    }
+
+    /// Whether `fact` has changed since a restore last gave it its value.
+    pub fn changedSinceRestored(c: *const Changes, fact: FactId) bool {
+        return c.stamps[fact.raw()] > c.restored[fact.raw()];
     }
 
     /// The marks since stamp `since`, oldest first, while the log holds them all with room to spare for what
@@ -147,4 +164,20 @@ test "the log gives the marks since a stamp, with their keys, while it holds the
     // too far behind, the reader asks the stamps
     for (0..log_size) |_| changes.mark(.fromRaw(1));
     try expect.equal(@as(?Changes.Marks, null), changes.marksSince(from));
+}
+
+test "a fact a restore put back is marked, and has not changed since until it is set again" {
+    const gpa = std.testing.allocator;
+    var changes: Changes = try .init(gpa, 2);
+    defer changes.deinit(gpa);
+    const boat: FactId = .fromRaw(1);
+    try std.testing.expect(!changes.changedSinceRestored(boat));
+    changes.mark(boat);
+    try std.testing.expect(changes.changedSinceRestored(boat));
+    changes.mark(boat);
+    changes.putBack(boat);
+    try std.testing.expect(changes.changedSince(boat, 1));
+    try std.testing.expect(!changes.changedSinceRestored(boat));
+    changes.mark(boat);
+    try std.testing.expect(changes.changedSinceRestored(boat));
 }

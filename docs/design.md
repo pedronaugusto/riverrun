@@ -409,7 +409,10 @@ A conversation with several speakers needs no construct of its own:
   marks rather than asking each one, and asks every stamp only once it has fallen behind the log. A quest system
   stands on this.
 - **A snapshot** of a scope is versioned bytes with the story's hash. Restored under another version, facts are
-  matched by name and the dropped and new ones are reported; a readable JSON form goes through strand.
+  matched by name and the dropped and new ones are reported; a readable JSON form goes through strand. A fact a
+  restore gives back is marked as changed, so what reads it is told, and `since_changed` goes on from the clock value
+  the save kept for it in the `story` scope, which a host restores with the others. A store of the host's own says
+  which facts a restore gave back, `Changes.putBack`.
 
 ## The compiler
 
