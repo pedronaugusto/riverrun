@@ -119,6 +119,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A name a play took for a thing of one kind is free for another once the input that named it is gone back from or
   refused.
 - `Play.init` that runs out of memory frees what it made and leaves the loaded story without it.
+- `:set greet("Smith, J") = 3` answers a query whose words hold a comma.
 
 ## [0.1.1] - 2026-12-20
 

@@ -287,9 +287,16 @@ fn set(a: std.mem.Allocator, p: *const Play, text: []const u8, why: *[]const u8)
 fn arguments(a: std.mem.Allocator, p: *const Play, x: story.Extern, text: []const u8, why: *[]const u8) Error![]const Play.Arg {
     const s = &p.loaded.story;
     var list: std.ArrayList(Play.Arg) = .empty;
-    var it = std.mem.splitScalar(u8, text, ',');
-    while (it.next()) |raw| {
-        const word = std.mem.trim(u8, raw, " ");
+    // each up to a comma outside quotes
+    var start: usize = 0;
+    var quoted = false;
+    for (0..text.len + 1) |i| {
+        if (i < text.len) {
+            if (text[i] == '"') quoted = !quoted;
+            if (text[i] != ',' or quoted) continue;
+        }
+        const word = std.mem.trim(u8, text[start..i], " ");
+        start = i + 1;
         if (word.len == 0 and x.params.len == 0) break;
         if (list.items.len == x.params.len) return refuse(a, why, "`{s}` takes {d} argument{s}", .{ x.name, x.params.len, if (x.params.len == 1) "" else "s" });
         const param = s.param(x.params.start + @as(u32, @intCast(list.items.len))); // safe: below the extern's params

@@ -1011,6 +1011,28 @@ test "a name stands in for a thing only while an input taken names it so" {
     try p.give(as_person);
 }
 
+test "a query's words are given whole, a comma among them" {
+    var h: Held = undefined;
+    try h.init(plain,
+        \\extern:
+        \\  greet(who: text, times: int) -> int
+        \\== a
+        \\{ greet("Smith, J", 2) > 2 } Welcome.
+        \\* Leave.
+        \\  -> end
+    );
+    defer h.deinit();
+    while (try h.p.next()) |_| {}
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var why: []const u8 = "";
+    const input = (try script.read(arena.allocator(), &h.p, ":set greet(\"Smith, J\", 2) = 3", &why)).?.input;
+    const args = input.set.target.answer.args;
+    try expect.equal(@as(usize, 2), args.len);
+    try std.testing.expectEqualStrings("Smith, J", args[0].value.text);
+    try expect.equal(@as(i64, 2), args[1].value.int);
+}
+
 test "what a play tells is read until the next input, however much is told after it" {
     var h: Held = undefined;
     try h.init(plain,
