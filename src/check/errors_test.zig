@@ -446,6 +446,18 @@ test "a gather or a condition with a choice on its row checks: a gather's choice
     try o.only(.err, 13, 3, "the scene `b` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere");
 }
 
+test "a gather on another gather's row is an entry of its own: a choice on it is used up by the flow coming back there" {
+    var o = try checkOne(
+        \\== a
+        \\- (first) - (second) * Go.
+        \\  -> second
+        \\They went.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+}
+
 test "what follows a flow away is unreached, unless a label lets flow back" {
     var o = try checkOne(
         \\== a

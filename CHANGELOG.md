@@ -4,6 +4,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- A label written under what stands on a gather's row (a choice, a condition, another gather) is declared like any
+  other: flow goes to it, and the story compiles.
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed

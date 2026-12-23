@@ -357,14 +357,18 @@ fn labels(c: *Checker, s: sym.SectionId, part: ?u16, body: []const ast.Stmt) Err
 
 fn collect(c: *Checker, s: sym.SectionId, part: ?u16, body: []const ast.Stmt, out: *std.ArrayList(sym.LabelId)) Error!void {
     for (body) |*st| switch (st.kind) {
-        .gather => |g| if (g.label) |name| {
-            for (out.items) |l| if (std.mem.eql(u8, c.labels.items[l.raw()].name, name.text)) {
-                try c.err(name.span, "the label `{s}` is used twice here: first at {f}", .{ name.text, c.place(c.labels.items[l.raw()].stmt.span) });
-            };
-            const label_id = sym.idOf(sym.LabelId, c.labels.items.len);
-            const visit = try c.visit(.{ .label = label_id }, name.span);
-            _ = try c.grow(sym.Label, &c.labels, .{ .name = name.text, .stmt = st, .section = s, .part = part, .visit = visit }, name.span, "labels") orelse return;
-            try out.append(c.arena, label_id);
+        .gather => |g| {
+            if (g.label) |name| {
+                for (out.items) |l| if (std.mem.eql(u8, c.labels.items[l.raw()].name, name.text)) {
+                    try c.err(name.span, "the label `{s}` is used twice here: first at {f}", .{ name.text, c.place(c.labels.items[l.raw()].stmt.span) });
+                };
+                const label_id = sym.idOf(sym.LabelId, c.labels.items.len);
+                const visit = try c.visit(.{ .label = label_id }, name.span);
+                _ = try c.grow(sym.Label, &c.labels, .{ .name = name.text, .stmt = st, .section = s, .part = part, .visit = visit }, name.span, "labels") orelse return;
+                try out.append(c.arena, label_id);
+            }
+            // what is written on the gather's row holds labels of its own: under a choice, a condition, another gather
+            if (g.then) |then| try collect(c, s, part, then[0..1], out);
         },
         .choice => |ch| try collect(c, s, part, ch.body, out),
         .cond => |k| {

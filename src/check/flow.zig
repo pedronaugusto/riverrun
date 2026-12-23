@@ -356,6 +356,8 @@ const Ways = struct {
                 try w.join(&then);
             },
             .gather => |g| {
+                // a gather on another's row (`- (a) - (b) Go.`) comes here with its label's entry not yet counted
+                if (w.g.labelAt(s)) |l| w.from.set(w.g.entryOfLabel(l));
                 try w.only(c.row(s.span));
                 // a statement on the gather's row, a choice among them (`- (ask) * Run.`), comes after it
                 if (g.then) |then| try w.stmt(then);

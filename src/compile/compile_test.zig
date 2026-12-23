@@ -56,6 +56,61 @@ test "a kitchen: lines, choices open and closed, a gather, a jump and the end" {
     try std.testing.expectEqualStrings("Dad", t.session.speaker(.fromRaw(0)).?);
 }
 
+test "a label under a choice, a condition or another gather on a gather's row is gone to as any other" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  met: bool
+        \\== a
+        \\- * Go.
+        \\  - (wait)
+        \\  They went.
+        \\  + Again.
+        \\    -> wait
+        \\  + Leave.
+        \\    -> b
+        \\== b
+        \\- { not met }
+        \\  - (door)
+        \\  At the door.
+        \\  + Knock.
+        \\    [met = true]
+        \\    -> door
+        \\  + Leave.
+        \\    -> c
+        \\-> end
+        \\== c
+        \\- (first) - (second) Here.
+        \\+ Once more.
+        \\  -> second
+        \\+ Out.
+        \\  -> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.choices(&.{"Go."});
+    try t.session.choose(.fromRaw(0), 0);
+    try t.line("They went.");
+    try t.choices(&.{ "Again.", "Leave." });
+    try t.session.choose(.fromRaw(0), 0);
+    try t.line("They went.");
+    try t.choices(&.{ "Again.", "Leave." });
+    try t.session.choose(.fromRaw(0), 1);
+    try t.line("At the door.");
+    try t.choices(&.{ "Knock.", "Leave." });
+    try t.session.choose(.fromRaw(0), 0);
+    try t.effects();
+    try t.line("At the door.");
+    try t.choices(&.{ "Knock.", "Leave." });
+    try t.session.choose(.fromRaw(0), 1);
+    try t.line("Here.");
+    try t.choices(&.{ "Once more.", "Out." });
+    try t.session.choose(.fromRaw(0), 0);
+    try t.line("Here.");
+    try t.choices(&.{ "Once more.", "Out." });
+    try t.session.choose(.fromRaw(0), 1);
+    try t.end();
+}
+
 test "a line says the section and the part it is in, however the flow came to it" {
     const t = try Told.init(gpa, &.{
         \\cast:
