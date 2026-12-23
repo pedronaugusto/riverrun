@@ -115,6 +115,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   after a facts heading's scope are refused; they were read as nothing.
 - `Play.startWith` refusing a choice or an outcome leaves the play starting with nothing given.
 - A scene waiting to come up in a play is told, though another comes due during the one before it.
+- What each `--call`, `--set` and `--wait` told is told, though one before it left an outcome owed.
 
 ## [0.1.1] - 2026-12-20
 

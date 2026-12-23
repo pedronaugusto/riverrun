@@ -270,6 +270,8 @@ stopping_why: ?[]const u8 = null,
 /// while it is `nowhere` (a rule's or a package's error that says none).
 met: ?story.At = null,
 blame: enum { cursor, nowhere } = .cursor,
+/// What the game did before the story starts is being taken: all of it is told in the first stretch.
+before_start: bool = false,
 /// Replaying the inputs kept: what is told is not queued.
 quiet: bool = false,
 /// A query's answer could not be told for want of memory: said at the next step.
@@ -502,6 +504,8 @@ fn begin(p: *Play) GiveError!void {
 
 // What the game has done when the story starts, and what that set off.
 fn startingWith(p: *Play) GiveError!void {
+    p.before_start = true;
+    defer p.before_start = false;
     for (p.given) |input| {
         switch (input) {
             .set => |s| try p.setting(s.target, s.effect, s.value),
@@ -1026,8 +1030,9 @@ fn take(p: *Play, input: Input) GiveError!void {
     }
 }
 
-// A new stretch: what the last told is done with.
+// A new stretch: what the last told is done with. What the game did before the story starts is all of one.
 fn fresh(p: *Play) void {
+    if (p.before_start) return;
     p.clearEvents();
     p.steps = 0;
     p.stretch.clearRetainingCapacity();

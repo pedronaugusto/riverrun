@@ -1134,6 +1134,67 @@ test "scenes due in the same move are each told in turn, though the first ends t
     );
 }
 
+/// A package that asks the game `ring` at every move of a clock.
+const Ringer = struct {
+    const runtime = @import("riverrun");
+
+    const running: river.Running = .{ .name = "ringer", .start = start, .stop = stop, .advance = advance };
+
+    fn start(a: std.mem.Allocator, game: river.Running.Game, _: *river.Running.Told) error{ OutOfMemory, Stopped }!?*anyopaque {
+        const story = try a.create(*const runtime.story.Story);
+        story.* = game.story;
+        return @ptrCast(story);
+    }
+
+    fn stop(a: std.mem.Allocator, state: *anyopaque) void {
+        a.destroy(@as(**const runtime.story.Story, @ptrCast(@alignCast(state))));
+    }
+
+    fn advance(state: *anyopaque, _: runtime.facts.FactId, _: u64, told: *river.Running.Told) error{ OutOfMemory, Stopped }!bool {
+        const story = @as(**const runtime.story.Story, @ptrCast(@alignCast(state))).*;
+        const ring = for (0..story.len(.externs)) |i| {
+            const id: runtime.facts.ExternId = .fromRaw(@intCast(i));
+            if (std.mem.eql(u8, story.externFn(id).name, "ring")) break id;
+        } else return false;
+        const effects = try told.arena.dupe(runtime.facts.Effect, &.{.{ .call = .{ .action = ring, .args = &.{}, .result = story.factNamed("answered").? } }});
+        try told.say(.{ .what = "moved", .name = "clock", .effects = effects });
+        return false;
+    }
+
+    const Vocabulary = struct {
+        pub const options: check.Options = .{};
+        pub const packages: []const river.Package = &.{.{ .running = running }};
+    };
+};
+
+test "all the game did before the story starts is told, though it owes an outcome before the last of it" {
+    var h: Held = undefined;
+    try h.init(river.join(Ringer.Vocabulary),
+        \\facts:
+        \\  hour:     int    (clock)
+        \\  answered: bool   (game)
+        \\extern:
+        \\  ring() -> bool (action)
+        \\== a
+        \\{ answered and hour > 1 } They answered.
+        \\-> end
+    );
+    defer h.deinit();
+    while (try h.p.next()) |_| {}
+    const wait: Play.Input = .{ .advance = .{ .clock = h.loaded.story.factNamed("hour").?, .by = 1 } };
+    try h.p.startWith(&.{ wait, wait });
+    var news: usize = 0;
+    var asks: usize = 0;
+    while (try h.p.next()) |e| switch (e) {
+        .news => news += 1,
+        .asks => asks += 1,
+        else => {},
+    };
+    try expect.equal(@as(usize, 2), news);
+    try expect.equal(@as(usize, 1), asks);
+    try std.testing.expect(h.p.waitingFor() == .outcome);
+}
+
 test "a scene still to come up is told, though another comes due during the one before it" {
     try expectPlayed(bell,
         \\facts:
