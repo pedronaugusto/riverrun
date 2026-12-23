@@ -634,6 +634,29 @@ test "a name is declared once, and the second says where the first is" {
     try o.has(.err, 7, 4, "the section `a` is declared twice: first at a.river:5:4");
 }
 
+test "a section's parts and a type's values past the most a story holds are refused, and none of them kept" {
+    const gpa = std.testing.allocator;
+    const past = check.symbols.limits.ids + 1;
+    var parts: std.ArrayList(u8) = .empty;
+    defer parts.deinit(gpa);
+    try parts.appendSlice(gpa, "== a (quest)\n");
+    for (0..past + 1) |i| try parts.print(gpa, "= p{d}\n", .{i});
+    var many_parts = try checkOne(parts.items, .{ .kinds = &.{.{ .name = "quest" }} });
+    defer many_parts.deinit();
+    try many_parts.has(.err, past + 1, 3, "the section `a` has more parts than 65535");
+    try expect.equal(@as(usize, check.symbols.limits.ids), many_parts.checked.?.sections[0].parts.len);
+
+    var values: std.ArrayList(u8) = .empty;
+    defer values.deinit(gpa);
+    try values.appendSlice(gpa, "facts:\n  kept: one of v0,\n");
+    for (1..past) |i| try values.print(gpa, "    v{d},\n", .{i});
+    try values.print(gpa, "    v{d}\n== a\n[kept = v{d}]\n-> end\n", .{ past, past });
+    var many_values = try checkOne(values.items, .{});
+    defer many_values.deinit();
+    try many_values.has(.err, 2, 3, "a type holds more than 65535 values");
+    try expect.equal(@as(usize, 2), many_values.diags.errors());
+}
+
 test "a line id is used once, and a release needs one on every line and choice, placed on its row" {
     var o = try checkOne(
         \\facts:

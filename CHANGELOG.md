@@ -76,6 +76,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   that one.
 - A name a section declares within it that a section of a registered kind brings into the story is refused whichever
   of the two sections comes first.
+- A section of more than 65,535 parts, or a type of more than as many values, is refused where it is written, however
+  long its list; the checker stopped.
 
 ## [0.1.1] - 2026-12-20
 

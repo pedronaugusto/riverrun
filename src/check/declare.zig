@@ -264,11 +264,15 @@ pub fn typeOf(c: *Checker, t: ast.Type, span: Span) Error!sym.Type {
     };
 }
 
-fn enumeration(c: *Checker, values: []const ast.Name, span: Span) Error!sym.EnumId {
-    for (values, 0..) |v, i| for (values[0..i]) |w| if (std.mem.eql(u8, v.text, w.text)) {
+fn enumeration(c: *Checker, listed: []const ast.Name, span: Span) Error!sym.EnumId {
+    var named_once: std.StringHashMapUnmanaged(void) = .empty;
+    defer named_once.deinit(c.gpa);
+    for (listed) |v| if ((try named_once.getOrPut(c.gpa, v.text)).found_existing) {
         try c.err(v.span, "`{s}` is named twice in one type", .{v.text});
     };
-    if (values.len > sym.limits.values) try c.err(span, "a type holds more than {d} values", .{sym.limits.values});
+    if (listed.len > sym.limits.values) try c.err(span, "a type holds more than {d} values", .{sym.limits.values});
+    // a value is known by its place in 16 bits: those past the limit are no values of the type
+    const values = listed[0..@min(listed.len, sym.limits.values)];
     for (c.enums.items, 0..) |e, i| {
         if (e.values.len != values.len) continue;
         const same = for (e.values, values) |a, b| {
@@ -306,12 +310,20 @@ fn section(c: *Checker, file: syntax.FileId, s: *const ast.Section) Error!void {
         .visit = try c.visit(.{ .section = id }, s.name.span),
     });
     c.section(id).labels = try labels(c, id, null, s.body);
-    const parts = try c.arena.alloc(sym.Part, s.subsections.len);
-    for (s.subsections, parts, 0..) |*sub, *p, i| {
-        for (s.subsections[0..i]) |prev| if (std.mem.eql(u8, prev.name.text, sub.name.text)) {
-            try c.err(sub.name.span, "the part `{s}` is declared twice in `{s}`: first at {f}", .{ sub.name.text, s.name.text, c.place(prev.name.span) });
-        };
-        const index: u16 = @intCast(i); // safe: parts are fewer than the lines of a file, which lines bound
+    if (s.subsections.len > sym.limits.ids) {
+        try c.err(s.subsections[sym.limits.ids].name.span, "the section `{s}` has more parts than {d}", .{ s.name.text, sym.limits.ids });
+    }
+    // a part is numbered in 16 bits: those past the limit are no parts of the section
+    const subsections = s.subsections[0..@min(s.subsections.len, sym.limits.ids)];
+    const parts = try c.arena.alloc(sym.Part, subsections.len);
+    var part_names: std.StringHashMapUnmanaged(Span) = .empty;
+    defer part_names.deinit(c.gpa);
+    for (subsections, parts, 0..) |*sub, *p, i| {
+        const first = try part_names.getOrPut(c.gpa, sub.name.text);
+        if (first.found_existing) {
+            try c.err(sub.name.span, "the part `{s}` is declared twice in `{s}`: first at {f}", .{ sub.name.text, s.name.text, c.place(first.value_ptr.*) });
+        } else first.value_ptr.* = sub.name.span;
+        const index: u16 = @intCast(i); // safe: at most limits.ids parts are kept
         p.* = .{ .name = sub.name.text, .node = sub, .labels = &.{}, .visit = try c.visit(.{ .part = .{ .section = id, .index = index } }, sub.name.span) };
         p.labels = try labels(c, id, index, sub.body);
     }
