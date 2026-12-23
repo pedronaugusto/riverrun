@@ -64,6 +64,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `|` outside braces, and a `\{` or `\}` written for itself opens and closes none.
 - A row indented less than those above it under a choice, a line or a part, yet more than what it would belong to, is
   an error at every level; at a section's, it was read as the section's own.
+- An input a `Play` refuses while choices wait leaves them on offer as they were, whatever it was refused by.
 
 ## [0.1.1] - 2026-12-20
 

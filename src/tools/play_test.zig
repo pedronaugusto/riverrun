@@ -797,6 +797,71 @@ test "a package's command that does not fit is refused in words a writer acts on
     }
 }
 
+/// A story compiled and played from its entry, for what a front that holds the play reads between its inputs.
+const Held = struct {
+    m: Manuscript,
+    out: river.compile.Compiled,
+    loaded: walk.Loaded,
+    p: Play,
+
+    /// `h` stays where it is while it is held.
+    fn init(h: *Held, with: river.Joined, text: []const u8) !void {
+        h.m, const out = try Manuscript.build(gpa, &.{.{ .path = "story.river", .text = text }}, with, .development);
+        errdefer h.m.deinit();
+        h.out = out orelse return error.TestStoryRefused;
+        errdefer h.out.deinit(gpa);
+        try h.loaded.init(gpa, h.out.graph, h.out.words);
+        errdefer h.loaded.deinit();
+        try h.p.init(gpa, &h.loaded, .{ .start = Play.entry(&h.m.checked.?, &h.loaded.story).?, .running = with.running });
+    }
+
+    fn deinit(h: *Held) void {
+        h.p.deinit();
+        h.loaded.deinit();
+        h.out.deinit(gpa);
+        h.m.deinit();
+    }
+};
+
+test "an input refused while choices wait leaves them on offer as they were" {
+    var h: Held = undefined;
+    try h.init(stalled,
+        \\facts:
+        \\  keeper: ref of item_kind   (game)
+        \\  coins:  int
+        \\  hour:   int   (clock)
+        \\== market
+        \\* Buy.
+        \\  -> end
+        \\* Leave.
+        \\  -> end
+        \\== wares (stock)
+        \\= furs
+    );
+    defer h.deinit();
+    const p = &h.p;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    while (try p.next()) |_| {}
+    // each is taken once and refused the second time: by the package, by the fact, by the clock
+    for ([_][]const u8{ ":open wares keeper=pelt", ":set coins += 9223372036854775807", ":wait 9223372036854775807" }) |row| {
+        var why: []const u8 = "";
+        const input = (try script.read(arena.allocator(), p, row, &why)).?.input;
+        try p.give(input);
+        while (try p.next()) |_| {}
+        try expect.failure(error.Refused, p.give(input));
+        try std.testing.expect(try p.next() == null);
+        const offered = p.choices();
+        try expect.equal(@as(usize, 2), offered.len);
+        for (offered, [_][]const u8{ "Buy.", "Leave." }) |c, words| {
+            try std.testing.expectEqualStrings(words, c.text);
+            try std.testing.expect(c.open);
+        }
+    }
+    try p.give(.{ .choose = 1 });
+    try std.testing.expect((try p.next()).? == .end);
+}
+
 test "the packages' commands are listed by :help with what each applies to in this story" {
     var p = try played(stalled, &.{.{ .path = "story.river", .text = market }}, .{}, &.{":help"});
     defer p.deinit();

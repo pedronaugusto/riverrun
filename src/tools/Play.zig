@@ -239,8 +239,9 @@ hand: ?run.Line = null,
 owed: std.ArrayList(Owed) = .empty,
 owed_given: usize = 0,
 waiting: ?Waiting = null,
-/// The choices offered, while they wait.
+/// The choices offered, while they wait, held apart from the events: an input refused leaves them as they were.
 choosing: []const Choice = &.{},
+choosing_arena: std.heap.ArenaAllocator,
 /// Where the flow is, as its last heading said.
 section: ?story.SectionId = null,
 part: ?story.SectionId = null,
@@ -320,6 +321,7 @@ pub fn init(p: *Play, gpa: std.mem.Allocator, loaded: *walk.Loaded, options: Opt
         .log_arena = .init(gpa),
         .given_arena = .init(gpa),
         .events_arena = .init(gpa),
+        .choosing_arena = .init(gpa),
         .refusal_arena = .init(gpa),
         .offered_arena = .init(gpa),
     };
@@ -340,6 +342,7 @@ pub fn deinit(p: *Play) void {
     p.log_arena.deinit();
     p.given_arena.deinit();
     p.events_arena.deinit();
+    p.choosing_arena.deinit();
     p.refusal_arena.deinit();
     p.offered_arena.deinit();
     p.queue.deinit(gpa);
@@ -636,7 +639,8 @@ fn advance(p: *Play) Failure!void {
         .choices => |list| {
             try p.flush();
             if (try p.session.cursor(flow)) |at| if (p.session.places.where(&p.loaded.story, at)) |w| try p.heading(w.section, w.part);
-            const offered = try p.events_arena.allocator().alloc(Choice, list.len);
+            _ = p.choosing_arena.reset(.retain_capacity);
+            const offered = try p.choosing_arena.allocator().alloc(Choice, list.len);
             for (offered, list, 1..) |*o, c, n| o.* = .{ .number = n, .text = c.text, .open = c.open, .tags = c.tags, .id = c.id };
             p.choosing = offered;
             try p.push(.{ .choices = offered });
