@@ -11,6 +11,14 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   a speaker of one name. A translation of a story with modules moves those ids.
 - `facts.SetError` has `NotUtf8`: a text fact holds UTF-8 alone, so a scope that is saved can always be restored. A
   query that answers with a text that is not UTF-8 stops the story with `QueryWrongKind`, as one past `max_text` does.
+- Effects handed over together happen in the order written: each is worked out over what those before it leave, in a
+  row, under a line, in a rule, and among the rules of one round. `[a = 1] [b = a]` sets both to 1, where `b` was
+  given what `a` held before.
+
+### Added
+
+- `facts.Ahead`, a store over another that shows what effects not yet applied will leave, and `run.eval.effects`,
+  which works out a run of effects over it: what a package that emits effects of its own uses.
 
 ### Fixed
 

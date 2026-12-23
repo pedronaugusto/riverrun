@@ -99,6 +99,8 @@ pub fn step(r: *Rules) Error![]const Fired {
     r.watch.met = null;
     const evaluated = try r.watch.step();
     const s = r.watch.story;
+    // the round's effects are applied one after another, so each is worked out over what those before it leave
+    var ahead: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
     r.touched.unsetAll();
     for (evaluated) |e| r.touched.set(r.sectionOf(e.user));
     var holds: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
@@ -119,7 +121,7 @@ pub fn step(r: *Rules) Error![]const Fired {
             try r.watch.store.set(c.seen, .{ .int = @intFromBool(now) });
             if (!now or fired_here) continue;
             fired_here = true;
-            try r.fire(rule, c);
+            try r.fire(rule, c, &ahead);
         }
     }
     return r.fired.items;
@@ -140,6 +142,7 @@ pub fn migrate(r: *Rules) Error![]const Fired {
     const s = r.watch.story;
     const saved = r.watch.store.get(s.versionFact()).int;
     const now: i64 = s.version();
+    var ahead: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
     var to = saved + 1;
     while (to <= now) : (to += 1) for (0..s.len(.sections)) |i| {
         const sec = s.section(.fromRaw(@intCast(i))); // safe: below a u32 count
@@ -149,7 +152,7 @@ pub fn migrate(r: *Rules) Error![]const Fired {
             const c = s.candidate(index);
             if (c.migrate != to) continue;
             if (!try run.eval.condition(r.watch.context(), c.when)) continue;
-            try r.fire(.{ .section = .fromRaw(@intCast(i)), .candidate = index }, c); // safe: below a u32 count
+            try r.fire(.{ .section = .fromRaw(@intCast(i)), .candidate = index }, c, &ahead); // safe: below a u32 count
         }
     };
     if (saved < now) try r.watch.store.set(s.versionFact(), .{ .int = now });
@@ -179,22 +182,14 @@ fn sectionOf(r: *const Rules, rule: u32) usize {
     unreachable; // unreachable: every rule was listed under its section
 }
 
-fn fire(r: *Rules, rule: Rule, c: story.Candidate) Error!void {
+fn fire(r: *Rules, rule: Rule, c: story.Candidate, ahead: *facts.Ahead) Error!void {
     const s = r.watch.story;
     try r.watch.store.set(c.visits, .{ .int = r.watch.store.get(c.visits).int +| 1 });
-    const cx = r.watch.context();
     const n = s.node(c.entry);
     const written: story.Range = switch (n.step) {
         .effects => |e| e.effects,
         else => .empty,
     };
-    const list = try cx.arena.alloc(facts.Effect, written.len);
-    for (list, 0..) |*o, k| {
-        const index = written.start + @as(u32, @intCast(k)); // safe: below a u32 length
-        o.* = run.eval.effect(cx, s.effect(index)) catch |e| {
-            r.watch.met = .{ .effect = index };
-            return e;
-        };
-    }
+    const list = try run.eval.effects(r.watch.context(), written, ahead);
     try r.fired.append(r.watch.gpa, .{ .section = rule.section, .rule = rule.candidate, .name = c.name, .tags = c.tags, .effects = list, .written = written });
 }

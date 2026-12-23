@@ -203,8 +203,7 @@ pub fn held(s: *Session, id: FlowId) Error!?Line {
     const l = n.step.line;
     const cx = s.evaluation(f);
     // its outcomes were owed when it was handed over, and are owed or given still
-    var owed: Owed = .{};
-    const list = try lineEffects(cx, l, &owed);
+    const list = try emitted(cx, l.effects);
     if (hand.filled == null) f.hand.?.filled = try text.fill(cx, s.words, l.text, .keep);
     return try s.worded(cx, f.hand.?, l, n.tags, list);
 }
@@ -404,19 +403,17 @@ fn line(s: *Session, f: *Flow, at: NodeId, l: LineStep, tags: story_.Range) Erro
     const hand: flow_.Hand = .{ .node = at, .filled = try text.fill(cx, s.words, l.text, .move) };
     var said = try s.worded(cx, hand, l, tags, &.{});
     if (std.mem.trim(u8, said.text, " \t").len == 0) return null;
-    var owed: Owed = .{};
-    said.effects = try lineEffects(cx, l, &owed);
-    try owed.hold(f);
+    said.effects = try emitted(cx, l.effects);
+    try hold(f, said.effects);
     f.hand = hand;
     f.told_effects = l.effects;
     return .{ .line = said };
 }
 
-// A line's effects, emitted, and the outcomes they owe.
-fn lineEffects(cx: eval.Context, l: LineStep, owed: *Owed) Error![]const facts.Effect {
-    const list = try cx.arena.alloc(facts.Effect, l.effects.len);
-    for (list, 0..) |*e, k| e.* = try emit(cx, l.effects.start + @as(u32, @intCast(k)), owed); // safe: below a u32 length
-    return list;
+// The story's effects `r` as the host receives them, each over what those before it leave.
+fn emitted(cx: eval.Context, r: story_.Range) Error![]const facts.Effect {
+    var ahead: facts.Ahead = .init(cx.store, cx.arena);
+    return eval.effects(cx, r, &ahead);
 }
 
 // A line as the host is handed it: worded from its filled slots, with where it is and its effects.
@@ -458,25 +455,24 @@ fn effects(s: *Session, f: *Flow, r: story_.Range, after: ?NodeId) Error!?Step {
         if (e == .call and e.call.result != null) break;
     }
     if (k > from) {
-        const list = try cx.arena.alloc(facts.Effect, k - from);
-        var owed: Owed = .{};
-        for (list, from..) |*e, i| e.* = try emit(cx, r.start + @as(u32, @intCast(i)), &owed); // safe: below a u32 length
+        const run: story_.Range = .{ .start = r.start + from, .len = k - from };
+        const list = try emitted(cx, run);
         f.effect_at = k;
         if (k == r.len) s.past(f, after);
-        f.told_effects = .{ .start = r.start + from, .len = k - from };
+        f.told_effects = run;
         return .{ .effects = list };
     }
     if (k == r.len) {
         s.past(f, after);
         return null;
     }
-    var owed: Owed = .{};
-    const call = (try emit(cx, r.start + k, &owed)).call;
+    const one: story_.Range = .{ .start = r.start + k, .len = 1 };
+    const list = try emitted(cx, one);
     f.effect_at = k + 1;
     if (f.effect_at == r.len) s.past(f, after);
-    try owed.hold(f);
-    f.told_effects = .{ .start = r.start + k, .len = 1 };
-    return .{ .action = .{ .call = call, .context = s.context(.fromRaw(f.id)) } };
+    try hold(f, list);
+    f.told_effects = one;
+    return .{ .action = .{ .call = list[0].call, .context = s.context(.fromRaw(f.id)) } };
 }
 
 fn past(_: *Session, f: *Flow, after: ?NodeId) void {
@@ -484,34 +480,13 @@ fn past(_: *Session, f: *Flow, after: ?NodeId) void {
     f.effect_at = 0;
 }
 
-// The outcomes a step's actions owe, held on the flow once the step is handed over.
-const Owed = struct {
-    list: [flow_.max_outcomes]facts.FactId = undefined,
-    len: u8 = 0,
-    too_many: bool = false,
-
-    fn add(o: *Owed, fact: facts.FactId) void {
-        if (o.len == o.list.len) {
-            o.too_many = true;
-            return;
-        }
-        o.list[o.len] = fact;
-        o.len += 1;
-    }
-
-    fn hold(o: *const Owed, f: *Flow) Error!void {
-        if (o.too_many) return error.TooManyOutcomes;
-        if (o.len > 0) f.pending = .{ .outcomes = .{ .list = o.list, .len = o.len } };
-    }
-};
-
-// The story's effect `index` as the host receives it, its values worked out now; an error met doing so is the
-// effect's.
-fn emit(cx: eval.Context, index: u32, owed: *Owed) Error!facts.Effect {
-    const e = cx.story.effect(index);
-    if (e == .call) if (e.call.result) |r| owed.add(r);
-    return eval.effect(cx, e) catch |err| {
-        if (cx.met) |m| m.* = .{ .effect = index };
-        return err;
+// Holds the flow for the outcomes a step's actions owe, in order, once the step is handed over.
+fn hold(f: *Flow, list: []const facts.Effect) Error!void {
+    var owed: @FieldType(flow_.Pending, "outcomes") = .{ .list = undefined, .len = 0 };
+    for (list) |e| if (e == .call) if (e.call.result) |fact| {
+        if (owed.len == owed.list.len) return error.TooManyOutcomes;
+        owed.list[owed.len] = fact;
+        owed.len += 1;
     };
+    if (owed.len > 0) f.pending = .{ .outcomes = owed };
 }

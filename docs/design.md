@@ -809,6 +809,10 @@ saveCursors() → bytes · restoreCursors(bytes) → report      (facts: snapsho
 - **Effects are emitted, never applied.** The host applies them: at once, or as commands at its own tick boundary,
   so its journal, replay, undo and network authority cover the story too. The executor writes only its own
   bookkeeping, in the reserved `story` scope: visits, alternatives, pools' memory and the turn.
+- **Effects handed over together happen in the order written:** each one's values are worked out over what those
+  before it leave (`facts.Ahead`, a store over the host's), so `[a = 1] [b = a]` sets both, in a row, under a line
+  or a rule, and among the rules of one round. A query among them is asked of the game as it is before any is
+  applied, and an outcome a line's effects ask for is not known to those after it.
 - **Conditions are a formula evaluator,** a tight loop over a postfix array: it cannot loop, branch the story or call
   what the host did not declare.
 - **Queries** may be evaluated at any time; **actions** only when their step is reached, and nothing looks ahead. An

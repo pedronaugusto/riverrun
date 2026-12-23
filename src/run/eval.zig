@@ -118,8 +118,8 @@ pub fn own(arena: std.mem.Allocator, v: Value) error{OutOfMemory}!Value {
     return if (v == .text) .{ .text = try arena.dupe(u8, v.text) } else v;
 }
 
-/// A compiled effect as the host receives it, its values worked out now; an action's arguments are copied into
-/// `cx.arena`.
+/// One compiled effect as the host receives it, its values worked out from the facts as `cx` reads them; an action's
+/// arguments are copied into `cx.arena`. Several, written to happen one after another, are `effects`.
 pub fn effect(cx: Context, e: story.Effect) Error!facts.Effect {
     return switch (e) {
         .set => |x| if (cx.story.fact(x.fact).key == .none)
@@ -141,6 +141,25 @@ pub fn effect(cx: Context, e: story.Effect) Error!facts.Effect {
         },
         .call => |x| .{ .call = .{ .action = x.action, .args = try arguments(cx, x.args), .result = x.result } },
     };
+}
+
+/// The story's effects `r` as the host receives them, in order: each worked out over what those before it leave, as
+/// `ahead` holds it (a store over the facts, which takes each), so what a host applies in that order is what the
+/// story wrote. A query is asked of the game as it is now, and an action's outcome is not known until the host gives
+/// it. An error met working one out is that effect's.
+pub fn effects(cx: Context, r: Range, ahead: *facts.Ahead) Error![]facts.Effect {
+    var over = cx;
+    over.store = ahead.store();
+    const list = try cx.arena.alloc(facts.Effect, r.len);
+    for (list, 0..) |*out, k| {
+        const index = r.start + @as(u32, @intCast(k)); // safe: below a u32 length
+        out.* = effect(over, cx.story.effect(index)) catch |err| {
+            if (cx.met) |m| m.* = .{ .effect = index };
+            return err;
+        };
+        try ahead.take(out.*);
+    }
+    return list;
 }
 
 /// A value as the key of a fact kept per thing: a thing's handle, an item's index; null for none.

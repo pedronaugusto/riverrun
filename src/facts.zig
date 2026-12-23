@@ -46,6 +46,7 @@ pub const Mark = changes.Mark;
 pub const log_size = changes.log_size;
 pub const Watcher = changes.Watcher;
 
+pub const Ahead = @import("facts/ahead.zig").Ahead;
 pub const Memory = @import("facts/memory.zig").Memory;
 pub const snapshot = @import("facts/snapshot.zig");
 pub const RefNames = snapshot.RefNames;
@@ -56,6 +57,7 @@ test {
     _ = store;
     _ = changes;
     _ = Memory;
+    _ = @import("facts/ahead.zig");
     _ = @import("facts/memory.zig");
     _ = snapshot;
 }

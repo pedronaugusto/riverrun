@@ -84,7 +84,8 @@ may stand on one row, and a row of brackets holds nothing else.
 
 So in the landing, `[sound rain_heavy]` is the rain line's, `[trust += 1]` is Otto's line's and happens when he says
 it, `[marked]` and `[pay(2)]` are the choice's, and `[give(lantern)] [carrying += lantern]` is a row of effects of
-its own, done after `He puts a tin lantern in your hands.`
+its own, done after `He puts a tin lantern in your hands.` Effects happen in the order they are written, and each
+sees what those before it changed.
 
 ## Effects: changing facts
 

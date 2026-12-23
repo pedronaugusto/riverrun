@@ -473,6 +473,45 @@ fn settle(t: *Told, rules: *react.Rules) !void {
     return error.TestNoFixedPoint;
 }
 
+test "effects happen in the order written: each is worked out over what those before it leave" {
+    const t = try Told.init(gpa, &.{
+        \\facts (world):
+        \\  a: int
+        \\  b: int
+        \\  honor: int from 0 to 10
+        \\== talk
+        \\[a = 1] [b = a + 1] [a += b]
+        \\Well.
+        \\  [honor += a + 20] [b = honor]
+        \\-> end
+        \\== first (rules)
+        \\= raised   when { b > 5 }
+        \\  [a = 100]
+        \\== second (rules)
+        \\= lowered   when { b > 5 }
+        \\  [b = a - 1]
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    var owners: [facts.max_scopes]u64 = @splat(0);
+    var rules: react.Rules = try .init(gpa, &t.story, t.memory.store(), &t.host, &owners, .{});
+    defer rules.deinit();
+    try t.session.start(.fromRaw(0), t.section("talk"));
+    // handed over together, before the host applied any of them
+    const list = (try t.session.next(.fromRaw(0))).effects;
+    try expect.equal(@as(i64, 2), list[1].set.value.int);
+    try expect.equal(@as(i64, 2), list[2].change.by);
+    try expect.equal(@as(i64, 0), t.memory.get(t.fact("a")).int);
+    for (list) |e| _ = try facts.apply(t.memory.store(), e);
+    // a bounded fact holds what the change leaves it at
+    try t.line("Well.");
+    try expect.equal(@as(i64, 10), t.memory.get(t.fact("honor")).int);
+    try expect.equal(@as(i64, 10), t.memory.get(t.fact("b")).int);
+    // the rules of one round among them
+    const fired = try rules.step();
+    try expect.equal(@as(usize, 2), fired.len);
+    try expect.equal(@as(i64, 99), fired[1].effects[0].set.value.int);
+}
+
 test "a lever puzzle: in order it opens, a wrong lever or a slow hand starts it over" {
     const t = try Told.init(gpa, &.{
         \\facts (world):
