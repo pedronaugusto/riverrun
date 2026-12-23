@@ -642,7 +642,7 @@ fn advance(p: *Play) Failure!void {
         },
         .choices => |list| {
             try p.flush();
-            if (try p.session.cursor(flow)) |at| if (p.session.places.where(&p.loaded.story, at)) |w| try p.heading(w.section, w.part);
+            try p.headingTold();
             _ = p.choosing_arena.reset(.retain_capacity);
             const offered = try p.choosing_arena.allocator().alloc(Choice, list.len);
             for (offered, list, 1..) |*o, c, n| o.* = .{ .number = n, .text = c.text, .open = c.open, .tags = c.tags, .id = c.id };
@@ -653,12 +653,14 @@ fn advance(p: *Play) Failure!void {
         .effects => |emitted| {
             const list = try p.copied(emitted);
             try p.flush();
+            try p.headingTold();
             try p.push(.{ .effects = list });
             try p.deliver(list, .{ .range = try p.session.toldEffects(flow) }, true);
             if (p.waiting == null) try p.settle();
         },
         .action => |a| {
             try p.flush();
+            try p.headingTold();
             try p.owe(a.call, true);
         },
         .end => {
@@ -868,8 +870,9 @@ fn tellDue(p: *Play) Failure!void {
 // The section a tag that leads on names, on the section the flow ended in.
 fn leadsTo(p: *Play) Failure!?story.SectionId {
     const s = &p.loaded.story;
-    const where = p.part orelse p.section orelse return null;
-    for ([_]?story.SectionId{ where, p.section }) |maybe| {
+    const in = try p.session.endedIn(flow) orelse return null;
+    // a part's own first, then its section's
+    for ([_]?story.SectionId{ in, s.section(in).part_of }) |maybe| {
         const id = maybe orelse continue;
         const tags = s.section(id).tags;
         for (0..tags.len) |k| {
@@ -901,6 +904,12 @@ fn heading(p: *Play, section: story.SectionId, part: ?story.SectionId) error{Out
     p.section = whole_;
     p.part = part_;
     try p.push(.{ .section = .{ .section = whole_, .part = part_, .whole = whole } });
+}
+
+// The heading of where the step last handed over is.
+fn headingTold(p: *Play) Failure!void {
+    const at = try p.session.told(flow) orelse return;
+    if (p.session.places.where(&p.loaded.story, at)) |w| try p.heading(w.section, w.part);
 }
 
 fn eqlPart(a: ?story.SectionId, b: ?story.SectionId) bool {

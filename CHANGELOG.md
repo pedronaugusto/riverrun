@@ -24,6 +24,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   which works out a run of effects over it: what a package that emits effects of its own uses.
 - `Watch.evaluate`, `finish` and `again`: a step in two halves, for a client whose own work on what was evaluated may
   fail.
+- `Session.endedIn`: the section a flow ended in, for a host whose mechanic goes on from there; one whose last step is
+  a call ended where it called.
 
 ### Fixed
 
@@ -68,6 +70,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Choices waiting in a `Play` when a rule or a package asks the game an outcome are offered again, as they then hold,
   once it is given; the play stopped.
 - What `Play.next` returns is valid until the next input, a line and an effects step told before others among them.
+- A play follows a tag that leads on from the section the flow ended in, one that ends in effects or in a call among
+  them, and tells a heading where effects or an action are the first of a section.
 
 ## [0.1.1] - 2026-12-20
 

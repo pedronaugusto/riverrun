@@ -365,6 +365,25 @@ test "a call or an interruption that fails leaves the flow where it was, and not
     try t.expectEnd(0);
 }
 
+test "a flow ends in the section it ran out of: where it called or was interrupted, not what it called" {
+    const t = try Told.plain(gpa, try calls());
+    defer t.deinit();
+    const s = &t.session;
+    const flow: Session.FlowId = .fromRaw(0);
+    try s.start(flow, t.section("main"));
+    for ([_][]const u8{ "one", "two", "three" }) |w| try t.expectLine(0, w);
+    try std.testing.expect(try s.endedIn(flow) == null);
+    // nothing follows the line the aside comes up after
+    try s.interrupt(flow, t.section("aside"));
+    try t.expectLine(0, "two");
+    try t.expectEnd(0);
+    try std.testing.expect((try s.endedIn(flow)).?.eql(t.section("main")));
+    try s.start(flow, t.section("aside"));
+    try t.expectLine(0, "two");
+    try t.expectEnd(0);
+    try std.testing.expect((try s.endedIn(flow)).?.eql(t.section("aside")));
+}
+
 test "two flows tell over the same facts" {
     const t = try Told.plain(gpa, try calls());
     defer t.deinit();

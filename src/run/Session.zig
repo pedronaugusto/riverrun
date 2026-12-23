@@ -151,9 +151,10 @@ pub fn interrupt(s: *Session, id: FlowId, section: story_.SectionId) Error!void 
     const f = try s.startedFlow(id);
     if (f.pending == .outcomes) return error.AwaitingOutcome;
     f.met = null;
-    try s.enter(f, section, switch (f.pending) {
-        .choices => |p| .{ .back = p.node },
-        else => .{ .back = if (f.ended) null else f.at, .effect_at = f.effect_at },
+    // a flow that has ended has nowhere to go back to
+    try s.enter(f, section, if (f.ended) null else switch (f.pending) {
+        .choices => |p| .{ .back = p.node, .from = f.in },
+        else => .{ .back = f.at, .effect_at = f.effect_at, .from = f.in },
     });
     f.ended = false;
     f.pending = .none;
@@ -236,6 +237,15 @@ pub fn cursor(s: *Session, id: FlowId) Error!?story_.NodeId {
     return (try s.flowAt(id)).at;
 }
 
+/// The section, or the part of one, `flow` ended in, by `-> end` or by running out of it: one whose last step is a
+/// call ran out where it called, not in what it called, and one interrupted where it was interrupted. For a host
+/// whose mechanic goes on from there. Null while the flow has not ended, and where the cursors it was restored from
+/// do not say: where a call was made they keep only as the step it goes back to.
+pub fn endedIn(s: *Session, id: FlowId) Error!?story_.SectionId {
+    const f = try s.flowAt(id);
+    return if (f.ended) f.in else null;
+}
+
 /// The step `next` last handed over (a line, choices, effects or an action): where what the host does with it is
 /// written, an effect it applies among them; null before any, or after a start, a stop or the end.
 pub fn told(s: *Session, id: FlowId) Error!?story_.NodeId {
@@ -312,6 +322,7 @@ fn evaluation(s: *Session, f: *Flow) eval.Context {
 // One step of the walk: a step for the host, or null to keep walking.
 fn walk(s: *Session, f: *Flow, at: NodeId) Error!?Step {
     const n = s.story.node(at);
+    if (s.places.where(s.story, at)) |w| f.in = w.part orelse w.section;
     switch (n.step) {
         .line => |l| {
             // made first, so a named error in its words or effects leaves the flow at the line it is about; a line
@@ -331,7 +342,7 @@ fn walk(s: *Session, f: *Flow, at: NodeId) Error!?Step {
         },
         .effects => |e| return s.effects(f, e.effects, e.next),
         .jump => |section| try s.enter(f, section, null),
-        .call => |c| try s.enter(f, c.section, .{ .back = c.next }),
+        .call => |c| try s.enter(f, c.section, .{ .back = c.next, .from = f.in }),
         .ret => f.at = null,
         .end => {
             f.at = null;
@@ -362,6 +373,7 @@ fn enter(s: *Session, f: *Flow, id: story_.SectionId, back: ?Frame) Error!void {
     if (section.kind == .pool) push(f, .{ .back = null, .pool = .{ .section = id, .picks = picks } });
     f.effect_at = 0;
     f.at = section.entry;
+    f.in = id;
 }
 
 // The flow ran out of steps: the next of a pool's candidates, or back to
@@ -378,6 +390,7 @@ fn handBack(s: *Session, f: *Flow) Error!bool {
             }
         }
         f.depth -= 1;
+        if (top.pool == null) f.in = top.from;
         if (top.back) |b| {
             f.at = b;
             f.effect_at = top.effect_at;

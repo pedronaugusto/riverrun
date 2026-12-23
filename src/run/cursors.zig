@@ -219,6 +219,9 @@ fn readFlow(r: *Reader, s: *const story.Story, places: *const Places, f: *flow_.
         f.effect_at = 0;
     };
     if (saved != before_hands) f.hand = try readHand(r, s, places, report);
+    if (f.hand) |h| if (places.where(s, h.node)) |w| {
+        f.in = w.part orelse w.section;
+    };
     if (lost) {
         f.reset();
         report.lost += 1;

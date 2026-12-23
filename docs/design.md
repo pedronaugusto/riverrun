@@ -587,7 +587,8 @@ assumed.
 the first section nothing leads to), or at `--from SECTION`, with what the game has set when it starts (`--set`,
 `--wait`). A line's effects are applied when the line is delivered: once the next thing is asked for, after the
 line was shown, so a rule its effect wakes fires after it. A section that runs out, or ends, with a tag the
-vocabulary marks `leads` naming a section goes on there, as the game's mechanic would. A package's runtime is
+vocabulary marks `leads` naming a section goes on there, as the game's mechanic would: the section the flow ended in
+(`Session.endedIn`), which for one whose last step is a call is where it called. A package's runtime is
 started over the loaded story and stepped whenever the facts change; a clock it keeps is moved by it, and a
 section it says came due is told into the flow as an interruption, as a game tells a scene that comes up; scenes due
 in one move are told in turn, each when the one before goes back, and one that ends the story leaves the rest to be
@@ -789,6 +790,7 @@ Session.init(gpa, story, strings, store, host, options)
 start(flow, section) · next(flow) → line | choices | effects | action | end · held(flow) → line
 choose(flow, i) · outcome(flow, value) · interrupt(flow, section) · stop(flow)
 metAt(flow) → what an error was met at · toldEffects(flow) → where the step's effects are written
+endedIn(flow) → the section it ended in
 saveCursors() → bytes · restoreCursors(bytes) → report      (facts: snapshot and restore per scope)
 ```
 

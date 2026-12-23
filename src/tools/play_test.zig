@@ -198,6 +198,65 @@ test "a heading is told where the place changes, once: a part of the section the
     , p.text);
 }
 
+test "a section with a tag that leads on goes on there however it ends: in effects, or in a call, each told where it is" {
+    try expectPlayed(plain,
+        \\facts:
+        \\  day: int
+        \\== a
+        \\Go.
+        \\-> night
+        \\== night
+        \\  [then morning]
+        \\[day += 1]
+        \\== morning
+        \\  [then last]
+        \\Light.
+        \\-> barks ->
+        \\== barks (pool)
+        \\= dog
+        \\  Woof.
+        \\== last
+        \\Done.
+        \\-> end
+    , &.{}, .ended,
+        \\== a
+        \\Go.
+        \\== night
+        \\  [then morning]
+        \\[day += 1]
+        \\== morning
+        \\  [then last]
+        \\Light.
+        \\== barks
+        \\Woof.
+        \\== last
+        \\Done.
+        \\-> end
+        \\
+    );
+    try expectPlayed(plain,
+        \\facts:
+        \\  rowed: bool
+        \\extern:
+        \\  row() -> bool (action)
+        \\== a
+        \\Go.
+        \\-> quay
+        \\== quay
+        \\[rowed = row()]
+        \\-> end
+    , &.{"true"}, .ended,
+        \\== a
+        \\Go.
+        \\== quay
+        \\? row() -> true or false
+        \\> true
+        \\[rowed = true]
+        \\-> end
+        \\
+    );
+}
+
 test "a query the flow asks is told under the heading of where it was asked, though nothing is said there" {
     try expectPlayed(plain,
         \\extern:

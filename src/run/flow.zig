@@ -22,6 +22,9 @@ pub const Frame = struct {
     effect_at: u32 = 0,
     /// A pool's candidates: given one after another, then handed back.
     pool: ?Pool = null,
+    /// The section or part a call or an interruption was made in, which the flow is in again once it is handed
+    /// back; null where cursors restored it.
+    from: ?story.SectionId = null,
 
     pub const Pool = struct {
         section: story.SectionId,
@@ -56,6 +59,8 @@ pub const Flow = struct {
     ended: bool = false,
     /// The step to run next; null hands back to the innermost frame.
     at: ?story.NodeId = null,
+    /// The section or part the flow is in: the one it last came into or took a step of, or came back to.
+    in: ?story.SectionId = null,
     /// Within an effects step, the next effect to emit.
     effect_at: u32 = 0,
     depth: u8 = 0,
@@ -76,6 +81,7 @@ pub const Flow = struct {
         f.started = false;
         f.ended = false;
         f.at = null;
+        f.in = null;
         f.effect_at = 0;
         f.depth = 0;
         f.pending = .none;
