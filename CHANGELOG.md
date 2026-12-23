@@ -67,6 +67,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - An input a `Play` refuses while choices wait leaves them on offer as they were, whatever it was refused by.
 - Choices waiting in a `Play` when a rule or a package asks the game an outcome are offered again, as they then hold,
   once it is given; the play stopped.
+- What `Play.next` returns is valid until the next input, a line and an effects step told before others among them.
 
 ## [0.1.1] - 2026-12-20
 

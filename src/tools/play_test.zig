@@ -895,6 +895,38 @@ test "an input refused while choices wait leaves them on offer as they were" {
     try std.testing.expect((try p.next()).? == .end);
 }
 
+test "what a play tells is read until the next input, however much is told after it" {
+    var h: Held = undefined;
+    try h.init(plain,
+        \\facts:
+        \\  name: text
+        \\== a
+        \\The first of them.
+        \\  [name = "one"]
+        \\[name = "two"]
+        \\Another, then.
+        \\-> end
+    );
+    defer h.deinit();
+    var events: std.ArrayList(Play.Event) = .empty;
+    defer events.deinit(gpa);
+    while (try h.p.next()) |e| try events.append(gpa, e);
+    var told: usize = 0;
+    for (events.items) |e| switch (e) {
+        .line => |l| {
+            try std.testing.expectEqualStrings(if (told == 0) "The first of them." else "Another, then.", l.text);
+            if (told == 0) try std.testing.expectEqualStrings("one", l.effects[0].set.value.text);
+            told += 1;
+        },
+        .effects => |list| {
+            try std.testing.expectEqualStrings("two", list[0].set.value.text);
+            told += 1;
+        },
+        else => {},
+    };
+    try expect.equal(@as(usize, 3), told);
+}
+
 test "the packages' commands are listed by :help with what each applies to in this story" {
     var p = try played(stalled, &.{.{ .path = "story.river", .text = market }}, .{}, &.{":help"});
     defer p.deinit();

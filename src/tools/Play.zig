@@ -629,7 +629,11 @@ fn advance(p: *Play) Failure!void {
         p.told_in = here;
     };
     switch (taken) {
-        .line => |l| {
+        .line => |said| {
+            // kept past the flow's next step, as every event is until the next input
+            var l = said;
+            l.text = try p.events_arena.allocator().dupe(u8, said.text);
+            l.effects = try p.copied(said.effects);
             try p.flush();
             try p.heading(l.section, l.part);
             try p.push(.{ .line = l });
@@ -646,7 +650,8 @@ fn advance(p: *Play) Failure!void {
             try p.push(.{ .choices = offered });
             p.waiting = .choice;
         },
-        .effects => |list| {
+        .effects => |emitted| {
+            const list = try p.copied(emitted);
             try p.flush();
             try p.push(.{ .effects = list });
             try p.deliver(list, .{ .range = try p.session.toldEffects(flow) }, true);
@@ -676,6 +681,14 @@ fn advance(p: *Play) Failure!void {
             p.waiting = .end;
         },
     }
+}
+
+// Effects as an event holds them: copied, until the next input.
+fn copied(p: *Play, list: []const facts.Effect) error{OutOfMemory}![]const facts.Effect {
+    const a = p.events_arena.allocator();
+    const out = try a.alloc(facts.Effect, list.len);
+    for (out, list) |*to, from| to.* = try from.dupe(a);
+    return out;
 }
 
 // A line told in the stretch since the last input, counted under where it is written.
@@ -765,8 +778,7 @@ fn settleRounds(p: *Play) Failure!void {
         for (fired) |f| {
             moved = true;
             const a = p.events_arena.allocator();
-            const effects = try a.alloc(facts.Effect, f.effects.len);
-            for (effects, f.effects) |*to, from| to.* = try from.dupe(a);
+            const effects = try p.copied(f.effects);
             try p.push(.{ .rule = .{ .section = f.section, .name = try a.dupe(u8, f.name), .effects = effects } });
             try p.deliver(effects, .{ .range = f.written }, false);
         }
