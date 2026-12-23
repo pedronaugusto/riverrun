@@ -92,6 +92,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   held of what it did not finish.
 - A set gains and loses an item written with digits, `[lived += 1969]`, as it is asked for one.
 - `Session.told` is null once a flow has ended, as after a start or a stop.
+- `Host.resolve` keeps the handles by the allocator the host was bound with, whichever it is called with.
 
 ## [0.1.1] - 2026-12-20
 

@@ -787,6 +787,25 @@ test "the things a story names are resolved to the host's handles once, at load"
     try expect.equal(@as(u64, 0xBEEF), host.refs[0]);
 }
 
+test "a bound host holds its things' handles by the allocator it was bound with" {
+    var lives: testing.Lives = .{};
+    const t = try Told.init(gpa, try kitchen(), &lives, testing.Lives.impls);
+    defer t.deinit();
+    const Any = struct {
+        fn resolve(_: ?*anyopaque, _: []const u8, id: []const u8) ?u64 {
+            return id.len;
+        }
+    };
+    const resolver: run_host.Resolver = .{ .user = null, .resolve = Any.resolve };
+    // each allocator keeps to its own, so a handle freed by the other is found
+    var scratch: std.heap.ArenaAllocator = .init(gpa);
+    try t.host.resolve(scratch.allocator(), &.{.{ .kind = "person", .id = "ada" }}, resolver, null);
+    scratch.deinit();
+    try expect.equal(@as(u64, 3), t.host.refs[0]);
+    try t.host.resolve(gpa, &.{.{ .kind = "person", .id = "otto" }}, resolver, null);
+    try expect.equal(@as(u64, 4), t.host.refs[0]);
+}
+
 test "a story's things are resolved once, compared as handles, and saved by their ids" {
     var b: Builder = try .init(gpa);
     defer b.deinit();

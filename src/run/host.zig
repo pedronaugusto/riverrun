@@ -149,10 +149,12 @@ pub const Host = struct {
         if (h.entries.len == 0) h.story = s.hash();
     }
 
-    /// Resolves each thing the story names to the host's handle, once, at load.
+    /// Resolves each thing the story names to the host's handle, once, at load. The handles are held by the
+    /// allocator the host was bound with, `gpa` where it was bound with none; the problems are always `gpa`'s.
     pub fn resolve(h: *Host, gpa: std.mem.Allocator, names: []const RefName, resolver: Resolver, problems: ?*std.ArrayList(Problem)) BindError!void {
-        const refs = try gpa.alloc(u64, names.len);
-        errdefer gpa.free(refs);
+        const owner = h.gpa orelse gpa;
+        const refs = try owner.alloc(u64, names.len);
+        errdefer owner.free(refs);
         var unknown = false;
         for (refs, names) |*r, n| {
             r.* = resolver.resolve(resolver.user, n.kind, n.id) orelse blk: {
@@ -162,9 +164,9 @@ pub const Host = struct {
             };
         }
         if (unknown) return error.UnknownRef;
-        if (h.gpa) |owner| owner.free(h.refs);
+        if (h.gpa != null) owner.free(h.refs);
         h.refs = refs;
-        h.gpa = h.gpa orelse gpa;
+        h.gpa = owner;
     }
 };
 
