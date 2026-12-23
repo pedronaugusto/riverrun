@@ -54,6 +54,12 @@ pub const Ahead = struct {
         }
     }
 
+    // Held as the store under this one would hold it: an int past the fact's bounds is refused.
+    fn put(a: *Ahead, at: Place, v: Value) SetError!void {
+        if (v == .int) if (a.under.bounds(at.fact)) |b| if (!b.holds(v.int)) return error.OutOfBounds;
+        return a.written.put(a.arena, at, v);
+    }
+
     const vtable: Store.VTable = .{
         .get = struct {
             fn f(ptr: *anyopaque, fact: FactId) Value {
@@ -63,8 +69,7 @@ pub const Ahead = struct {
         }.f,
         .set = struct {
             fn f(ptr: *anyopaque, fact: FactId, v: Value) SetError!void {
-                const a = from(ptr);
-                return a.written.put(a.arena, .{ .fact = fact, .key = null }, v);
+                return from(ptr).put(.{ .fact = fact, .key = null }, v);
             }
         }.f,
         .changes = struct {
@@ -80,8 +85,7 @@ pub const Ahead = struct {
         }.f,
         .setKey = struct {
             fn f(ptr: *anyopaque, fact: FactId, key: Key, v: Value) SetError!void {
-                const a = from(ptr);
-                return a.written.put(a.arena, .{ .fact = fact, .key = key }, v);
+                return from(ptr).put(.{ .fact = fact, .key = key }, v);
             }
         }.f,
         .keyStamp = struct {
@@ -102,6 +106,7 @@ pub const Ahead = struct {
 };
 
 const testing = @import("testing.zig");
+const Schema = @import("schema.zig").Schema;
 const Memory = @import("memory.zig").Memory;
 
 test "effects taken are read as applied, and the store under them is as it was" {
@@ -138,4 +143,29 @@ test "what was written ahead is handed down at once" {
     try ahead.commit();
     try expect.equal(@as(i64, 7), m.get(testing.hour).int);
     try std.testing.expect(m.get(testing.met).boolean);
+}
+
+test "an int set past its bounds, which the store under it refuses, leaves the fact as it was" {
+    const gpa = std.testing.allocator;
+    const scope: value.ScopeId = .fromRaw(0);
+    const bounds: value.Bounds = .{ .min = 0, .max = 10 };
+    const schema: Schema = .{ .scopes = &.{"life"}, .facts = &.{
+        .{ .name = "honor", .scope = scope, .kind = .int, .bounds = bounds },
+        .{ .name = "opinion", .scope = scope, .kind = .int, .bounds = bounds, .key = .{ .ref = "person" } },
+    } };
+    const honor: FactId = .fromRaw(0);
+    const opinion: FactId = .fromRaw(1);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var m: Memory = try .init(gpa, schema);
+    defer m.deinit();
+    var ahead: Ahead = .init(m.store(), arena.allocator());
+    const s = ahead.store();
+    for ([_]i64{ 7, 11, -1 }) |v| {
+        try ahead.take(.{ .set = .{ .fact = honor, .value = .{ .int = v } } });
+        try ahead.take(.{ .set = .{ .fact = opinion, .key = 41, .value = .{ .int = v } } });
+        try expect.equal(@as(i64, 7), s.get(honor).int);
+        try expect.equal(@as(i64, 7), s.getKey(opinion, 41).int);
+    }
+    try expect.failure(error.OutOfBounds, s.set(honor, .{ .int = 11 }));
 }
