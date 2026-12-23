@@ -29,6 +29,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   which works out a run of effects over it: what a package that emits effects of its own uses.
 - `Watch.evaluate`, `finish` and `again`: a step in two halves, for a client whose own work on what was evaluated may
   fail.
+- `Watch.more`: whether the budget stopped the last `evaluate` before a condition it was to evaluate, which a budget of
+  exactly as many does not.
 - `Session.endedIn`: the section a flow ended in, for a host whose mechanic goes on from there; one whose last step is
   a call ended where it called.
 

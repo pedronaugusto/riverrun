@@ -897,7 +897,8 @@ What happens when facts change, rather than when a flow is told, is the `react` 
   it would have. The host applies them and steps again, and `settle` does the rounds for a host that applies at
   once, bounded by a named error, `NoFixedPoint`, after 64.
 - **A step in two halves** is for a client of a `Watch` with work of its own that may fail: `evaluate`, then `finish`
-  once that work is done, or `again` to give the step up with nothing lost.
+  once that work is done, or `again` to give the step up with nothing lost. `more` says whether the budget stopped the
+  last `evaluate` with a condition left, for a client that acts only once every one was seen.
 - **A package's own conditions** (cairn's quests) are added to a `Watch` for the thing each is evaluated for, with
   its roles and the facts its builtins read, and given the package's meaning on top: one evaluator for every
   reaction.

@@ -544,6 +544,54 @@ test "with a budget every marked condition is evaluated in its turn, and a momen
     try expect.equalSlices(u32, &.{ 0, 1, 2, 0, 1, 2 }, &order);
 }
 
+test "a step says whether its budget left a condition, and none is left by a budget of as many as were marked" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const hour = try b.fact(.{ .name = "hour", .scope = world, .kind = .int, .role = .game });
+    const ready = try b.externFn("ready", &.{}, .{ .kind = .boolean }, false);
+    const busy = try b.expr(&.{ .of(.fact, hour.raw()), .of(.int, try b.int(0)), .of(.gt, 0) });
+    const asks = try b.expr(&.{.of(.query, ready.raw())});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var shaky: Shaky = .{};
+    f.host = try .bind(gpa, &f.story, &shaky, .{ .ready = Shaky.ready }, null);
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{ .budget = 2 });
+    defer w.deinit();
+    _ = try w.add(busy, 0, .{});
+    _ = try w.add(busy, 1, .{});
+    // nothing was evaluated yet, so nothing was left
+    try std.testing.expect(!w.more());
+    // as many as are marked
+    try expect.equal(@as(usize, 2), (try w.evaluate()).len);
+    try std.testing.expect(!w.more());
+    try w.finish();
+    try std.testing.expect(!w.more());
+    // none marked, whatever the budget
+    for ([_]?u32{ 2, 0, null }) |budget| {
+        w.options.budget = budget;
+        try expect.equal(@as(usize, 0), (try w.evaluate()).len);
+        try std.testing.expect(!w.more());
+    }
+    // one less, and the answer stands however the step ends
+    try f.memory.set(hour, .{ .int = 1 });
+    w.options.budget = 1;
+    try expect.equal(@as(usize, 1), (try w.evaluate()).len);
+    try std.testing.expect(w.more());
+    try w.finish();
+    try std.testing.expect(w.more());
+    w.again();
+    try std.testing.expect(w.more());
+    // one that fails was not stopped by its budget
+    _ = try w.add(asks, 2, .{});
+    w.options.budget = 3;
+    try expect.failure(error.QueryFailed, w.evaluate());
+    try std.testing.expect(!w.more());
+    try expect.equal(@as(usize, 3), (try w.evaluate()).len);
+    try std.testing.expect(!w.more());
+}
+
 /// Fails the first time it is asked, then answers true.
 const Shaky = struct {
     asked: usize = 0,

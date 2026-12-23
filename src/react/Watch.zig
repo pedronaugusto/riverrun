@@ -156,6 +156,8 @@ marked: std.bit_set.Dynamic = .{},
 unseen: std.bit_set.Dynamic = .{},
 /// The condition the last step's budget stopped at, the first of the next's; 0 when it ran out of none.
 from: usize = 0,
+/// What `more` answers.
+stopped: bool = false,
 /// Bumped stamps since the last step.
 bumped: std.ArrayList(StampKey) = .empty,
 watcher: facts.Watcher,
@@ -382,6 +384,7 @@ pub fn step(w: *Watch) Error![]const Evaluated {
 pub fn evaluate(w: *Watch) Error![]const Evaluated {
     _ = w.arena.reset(.retain_capacity);
     w.met = null;
+    w.stopped = false;
     w.evaluated.clearRetainingCapacity();
     if (w.added_since) try w.refreshInterest();
     try w.markChanged();
@@ -410,7 +413,15 @@ pub fn evaluate(w: *Watch) Error![]const Evaluated {
         }
     }
     w.from = stopped orelse 0;
+    w.stopped = stopped != null;
     return w.evaluated.items;
+}
+
+/// Whether the budget stopped the last `evaluate` before a condition it was to evaluate, which the next does first:
+/// false where the budget was as many as there were. It is of that walk alone: false before the first and after one
+/// that failed, and neither `finish` nor `again`, nor what changed or was added since, changes it.
+pub fn more(w: *const Watch) bool {
+    return w.stopped;
 }
 
 /// Ends the step `evaluate` began: a moment is over once every condition that reads it has seen it.
