@@ -43,8 +43,12 @@ pub fn run(c: *Checker) Error!void {
     for (c.files, 0..) |*file, i| {
         for (file.sections) |*s| try section(c, @intCast(i), s); // safe: a FileId numbers the files
     }
-    // last, so a story's own declarations come first and what a section brings is the second of two names
-    for (0..c.sections.items.len) |i| try brought(c, sym.idOf(sym.SectionId, i));
+    // last, so a story's own declarations come first and what a section brings is the second of two names; and what
+    // sections bring into the story before what each names within it, which may hide none of it
+    const brings = try c.gpa.alloc([]const Checker.Declared, c.sections.items.len);
+    defer c.gpa.free(brings);
+    for (brings, 0..) |*declared, i| declared.* = try brought(c, sym.idOf(sym.SectionId, i));
+    for (brings, 0..) |declared, i| try owned(c, sym.idOf(sym.SectionId, i), declared);
 }
 
 // ---------------------------------------------------------------- speakers
@@ -112,21 +116,23 @@ fn fact(c: *Checker, module: sym.ModuleId, scope: ?[]const u8, f: *const ast.Fac
     });
 }
 
-// What a section brings into the story: its own facts, then those its registered kind declares, entered as the
-// story's own.
-fn brought(c: *Checker, id: sym.SectionId) Error!void {
+// What a section's registered kind declares, of which those that are the story's are entered as its own.
+fn brought(c: *Checker, id: sym.SectionId) Error![]const Checker.Declared {
     const s = c.section(id);
-    const kind = c.kindOfSection(id);
-    if (kind) |k| if (k.per) |per| if (per(s.node)) |name| {
+    const declare = (c.kindOfSection(id) orelse return &.{}).declare orelse return &.{};
+    const declared = try declare(c.arena, s.node, c.files);
+    for (declared) |*d| if (!d.within) try fact(c, s.module, d.scope, &d.fact, id);
+    return declared;
+}
+
+// What is named within a section: its own facts, then those of what its registered kind declares.
+fn owned(c: *Checker, id: sym.SectionId, declared: []const Checker.Declared) Error!void {
+    const s = c.section(id);
+    if (c.kindOfSection(id)) |k| if (k.per) |per| if (per(s.node)) |name| {
         s.per = try c.kindOf(name.text, name.span);
     };
     for (s.node.facts) |block| for (block.entries) |*e| try within(c, id, if (block.scope) |sc| sc.text else null, e.*);
-    const declare = (kind orelse return).declare orelse return;
-    for (try declare(c.arena, s.node, c.files)) |d| {
-        if (d.within) {
-            try within(c, id, d.scope, d.fact);
-        } else try fact(c, s.module, d.scope, &d.fact, id);
-    }
+    for (declared) |d| if (d.within) try within(c, id, d.scope, d.fact);
 }
 
 // A fact named within section `id`: `section.name` to the rest of the story, `name` inside it, and kept per thing

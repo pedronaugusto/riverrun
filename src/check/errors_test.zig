@@ -1183,6 +1183,25 @@ test "a name a section declares within it never hides the story's own there" {
     try o.only(.err, 4, 3, "`met` in `stranger` would hide `met`, declared at a.river:2:3, inside it: name one otherwise");
 }
 
+test "a name a section declares within it never hides one another section brings, whichever comes first" {
+    const quest =
+        \\== stranger (quest)
+        \\= weekday
+        \\
+    ;
+    const school =
+        \\== school (calendar)
+        \\= week
+        \\  [place weekday] [names monday, sunday]
+        \\
+    ;
+    inline for (.{ quest ++ school, school ++ quest }, .{ 2, 5 }, .{ "5:4", "3:4" }) |story, line, first| {
+        var o = try checkOne(story, .{ .kinds = &.{ quest_kind, calendar_kind } });
+        defer o.deinit();
+        try o.only(.err, line, 3, "`weekday` in `stranger` would hide `weekday`, declared at a.river:" ++ first ++ ", inside it: name one otherwise");
+    }
+}
+
 test "a package judges its own tags' values, and says what is wrong where the value is written" {
     const Stages = struct {
         // `after` names other stages of the quest it stands in

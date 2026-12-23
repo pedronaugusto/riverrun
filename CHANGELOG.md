@@ -74,6 +74,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   them, and tells a heading where effects or an action are the first of a section.
 - A section's own fact is named outside it, `harbour.asked`, where a module has the section's name too and no fact of
   that one.
+- A name a section declares within it that a section of a registered kind brings into the story is refused whichever
+  of the two sections comes first.
 
 ## [0.1.1] - 2026-12-20
 
