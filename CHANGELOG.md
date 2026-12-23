@@ -96,6 +96,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Session.told` is null once a flow has ended, as after a start or a stop.
 - `Host.resolve` keeps the handles by the allocator the host was bound with, whichever it is called with.
 - A weighted pool draws only the candidates it gives, the same ones, however many hold.
+- A story's lines, things and changes kept by a clock are each looked up once as they are built, however many it has.
 
 ## [0.1.1] - 2026-12-20
 

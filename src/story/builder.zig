@@ -81,6 +81,10 @@ pub const Builder = struct {
     arena: std.heap.ArenaAllocator,
     interned: std.StringHashMapUnmanaged(format.Str) = .empty,
     fact_names: std.StringHashMapUnmanaged(void) = .empty,
+    line_ids: std.AutoHashMapUnmanaged(model.LineId, void) = .empty,
+    /// Where each thing, and each change kept by a clock, is in its table.
+    thing_at: std.AutoHashMapUnmanaged(format.Thing, u24) = .empty,
+    change_at: std.AutoHashMapUnmanaged([2]FactId, u24) = .empty,
     names: std.ArrayList(u8) = .empty,
     scopes: std.ArrayList(format.Str) = .empty,
     enums: std.ArrayList(Range) = .empty,
@@ -133,6 +137,9 @@ pub const Builder = struct {
         const gpa = b.gpa;
         b.interned.deinit(gpa);
         b.fact_names.deinit(gpa);
+        b.line_ids.deinit(gpa);
+        b.thing_at.deinit(gpa);
+        b.change_at.deinit(gpa);
         inline for (.{ "names", "scopes", "enums", "items", "facts", "cast", "externs", "params", "literals", "ints", "terms", "sections", "candidates", "nodes", "defined", "choices", "texts", "slots", "effects", "tags", "tag_values", "kinds", "things", "builtins", "builtin_args", "blocks", "block_bytes", "changes", "bounds", "lines" }) |field| {
             @field(b, field).deinit(gpa);
         }
@@ -196,12 +203,12 @@ pub const Builder = struct {
 
     /// One of the host's things, named by its text id, for `Term.of(.thing, i)`. The same thing twice is one.
     pub fn thing(b: *Builder, kind: model.RefKindId, id: []const u8) Error!u24 {
-        const s = try b.declName(id);
-        for (b.things.items, 0..) |t, i| {
-            if (kind.eql(.fromRaw(t.kind)) and t.id.offset == s.offset and t.id.len == s.len) return arg(i);
-        }
-        try b.things.append(b.gpa, .{ .id = s, .kind = kind.raw() });
-        return arg(b.things.items.len - 1);
+        const t: format.Thing = .{ .id = try b.declName(id), .kind = kind.raw() };
+        if (b.thing_at.get(t)) |at| return at;
+        const at = try arg(b.things.items.len);
+        try b.things.append(b.gpa, t);
+        try b.thing_at.put(b.gpa, t, at);
+        return at;
     }
 
     pub fn fact(b: *Builder, d: model.FactDecl) Error!FactId {
@@ -317,7 +324,7 @@ pub const Builder = struct {
     /// What `since_changed(fact, clock)` reads, for `Term.of(.since_changed, i)`: one per fact and clock, with
     /// the state that keeps the clock's value at the fact's last change, `state:changed.<fact>@<clock>`.
     pub fn sinceChanged(b: *Builder, fact_id: FactId, clock: FactId) Error!u24 {
-        for (b.changes.items, 0..) |c, i| if (fact_id.eql(.fromRaw(c.fact)) and clock.eql(.fromRaw(c.clock))) return arg(i);
+        if (b.change_at.get(.{ fact_id, clock })) |have| return have;
         const names = b.names.items;
         const f = b.facts.items[fact_id.raw()].name;
         const k = b.facts.items[clock.raw()].name;
@@ -325,7 +332,9 @@ pub const Builder = struct {
         const what = std.mem.print(&buf, "changed.{s}@{s}", .{ names[f.offset..][0..f.len], names[k.offset..][0..k.len] }) catch return error.NameTooLong;
         const at = try b.state(what);
         try b.changes.append(b.gpa, .{ .fact = fact_id.raw(), .clock = clock.raw(), .at = at.raw() });
-        return arg(b.changes.items.len - 1);
+        const index = try arg(b.changes.items.len - 1);
+        try b.change_at.put(b.gpa, .{ fact_id, clock }, index);
+        return index;
     }
 
     /// A block a package owns, carried beside the graph. One name, one block.
@@ -342,7 +351,7 @@ pub const Builder = struct {
     pub fn line(b: *Builder, id_text: []const u8, template: []const u8) Error!model.LineId {
         templates.validate(template, null) catch return error.BadTemplate;
         const id = try strings.lineId(id_text);
-        for (b.lines.items) |l| if (l.id.eql(id)) return error.DuplicateLineId;
+        if ((try b.line_ids.getOrPut(b.gpa, id)).found_existing) return error.DuplicateLineId;
         const a = b.arena.allocator();
         try b.lines.append(b.gpa, .{ .id = id, .id_text = try a.dupe(u8, id_text), .template = try a.dupe(u8, template) });
         return id;
