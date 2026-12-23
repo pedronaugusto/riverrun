@@ -27,7 +27,6 @@
 const std = @import("std");
 const story = @import("../story.zig");
 const flow_ = @import("flow.zig");
-const pool = @import("pool.zig");
 const text = @import("text.zig");
 const Places = @import("Places.zig");
 
@@ -318,7 +317,7 @@ const Reader = struct {
         const name = try r.str();
         const given = try r.int(u8);
         const count = try r.int(u8);
-        if (count > pool.max_pick or given > count) return error.BadCursors;
+        if (count > story.max_pick or given > count) return error.BadCursors;
         const section = s.sectionNamed(name);
         var p: flow_.Frame.Pool = .{ .section = section orelse .fromRaw(0), .picks = .{} };
         for (0..count) |k| {

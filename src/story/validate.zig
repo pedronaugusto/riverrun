@@ -252,6 +252,7 @@ fn sections(g: *const Graph) Error!void {
         switch (of) {
             .pool => {
                 if (s.pick == 0) return error.BadNode;
+                if (s.pick > format.max_pick) return error.PickTooLarge;
                 try range(g, .candidates, s.candidates);
                 for (0..s.candidates.len) |k| if (g.get(.candidates, s.candidates.start + @as(u32, @intCast(k))).migrate != 0) return error.BadNode; // safe: below a u32 length
             },

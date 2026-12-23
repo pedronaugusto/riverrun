@@ -350,7 +350,9 @@ fn shape(c: *Checker, s: *const ast.Section) Error!void {
         .pool => |n| {
             if (s.body.len > 0) try c.err(s.body[0].span, "a pool holds only its candidates, each `= name when {{ … }}`", .{});
             if (n == 0) try c.err(s.name.span, "a pool gives at least one line", .{});
-            if (s.subsections.len < n) try c.err(s.name.span, "the pool `{s}` gives {d}, but has {d} candidates", .{ s.name.text, n, s.subsections.len });
+            if (n > sym.limits.pick) {
+                try c.err(s.name.span, "the pool `{s}` gives {d}, more at once than a compiled story holds ({d})", .{ s.name.text, n, sym.limits.pick });
+            } else if (s.subsections.len < n) try c.err(s.name.span, "the pool `{s}` gives {d}, but has {d} candidates", .{ s.name.text, n, s.subsections.len });
         },
         .rules => {
             if (s.body.len > 0) try c.err(s.body[0].span, "a rules section holds only its rules, each `= name when {{ … }}`", .{});

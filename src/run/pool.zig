@@ -11,17 +11,11 @@ const facts = @import("../facts.zig");
 const story = @import("../story.zig");
 const eval = @import("eval.zig");
 
-/// The most candidates a pool gives at once.
-pub const max_pick = 8;
-
-pub const Error = eval.Error || facts.SetError || error{
-    /// A pool asks to give more candidates at once than `max_pick`.
-    PickTooLarge,
-};
+pub const Error = eval.Error || facts.SetError;
 
 /// Candidates given, by their index in the story's candidates.
 pub const Picks = struct {
-    list: [max_pick]u32 = undefined,
+    list: [story.max_pick]u32 = undefined,
     len: u8 = 0,
 
     pub fn slice(p: *const Picks) []const u32 {
@@ -33,7 +27,6 @@ const Ranked = struct { index: u32, specificity: u16, seen: i64, key: u64 };
 
 /// The candidates `pool` gives now, in the order they are said.
 pub fn pick(cx: eval.Context, pool: story.Section) Error!Picks {
-    if (pool.pick > max_pick) return error.PickTooLarge;
     const turn_fact = cx.story.turn();
     const turn = cx.store.get(turn_fact).int +| 1;
     try cx.store.set(turn_fact, .{ .int = turn });

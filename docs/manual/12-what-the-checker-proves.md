@@ -115,9 +115,9 @@ effect in the story writes: either the game writes it, and it is declared so, or
 **Widths and limits.** ``the line is 111 columns wide, past the game's 100``: the game's vocabulary says how wide a
 line and a choice may be, a subtitle's or a button's room, and the checker measures each as a player would see it,
 the wider words where they are chosen. Shorten it, or make two lines of it. A compiled story holds at most 32
-choices offered at once, braces nested 8 deep in a line's words, 32 links in one chain of `and`, `or`, `+` or `-`,
-and a name, with the names it is written within, of 256 bytes. Each is named where it is met. This stall, written out
-from a list of Otto's wares, `mistakes/12/limits/stall.river`, offers 33:
+choices offered at once, 8 candidates given at once by a pool, braces nested 8 deep in a line's words, 32 links in
+one chain of `and`, `or`, `+` or `-`, and a name, with the names it is written within, of 256 bytes. Each is named
+where it is met. This stall, written out from a list of Otto's wares, `mistakes/12/limits/stall.river`, offers 33:
 
 ```river refused
 == stall

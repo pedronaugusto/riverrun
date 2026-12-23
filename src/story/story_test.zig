@@ -253,6 +253,19 @@ test "a part reads back as part of its section, and a part of a part is refused"
     try expect.failure(error.BadNode, b.bytes(gpa));
 }
 
+test "a pool that gives more at once than a story holds is refused, built or read" {
+    const gpa = std.testing.allocator;
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const visits = try b.visits("barks");
+    try expect.failure(error.PickTooLarge, b.section(.{ .name = "barks", .kind = .pool, .pick = 9, .visits = visits }));
+    const barks = try b.section(.{ .name = "barks", .kind = .pool, .pick = 8, .visits = visits });
+    try b.candidate(barks, .{ .name = "one", .entry = try b.node(.{ .step = .end }), .visits = try b.visits("barks.one"), .seen = try b.state("barks.one") });
+    gpa.free(try b.bytes(gpa));
+    b.sections.items[barks.raw()].pick = 9;
+    try expect.failure(error.PickTooLarge, b.bytes(gpa));
+}
+
 test "an outcome is kept in a fact with one value: a call whose result is kept per thing is refused" {
     const gpa = std.testing.allocator;
     var b: Builder = try .init(gpa);

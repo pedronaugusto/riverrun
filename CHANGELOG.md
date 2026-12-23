@@ -17,6 +17,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `run.text.fill` works out the slots and moves nothing, with no `Alternatives` to pass; `run.text.write` gives the
   words with the slots they were written from (`Worded`), and `run.text.move` moves those on. `run.text.render` does
   all three.
+- A pool that gives more than eight candidates at once is refused where it is written, by `Builder.section` and by a
+  story's reader, with `PickTooLarge`; `run.Error` no longer has it. The bound is `story.max_pick`.
 
 ### Added
 

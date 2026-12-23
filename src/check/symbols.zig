@@ -35,6 +35,8 @@ pub const limits = struct {
     pub const facts = @import("riverrun").facts.max_facts;
     /// Values of one enumeration.
     pub const values = std.math.maxInt(u16);
+    /// Candidates a pool gives at once, as the runtime's cursors keep them.
+    pub const pick = @import("riverrun").story.max_pick;
     /// Anything numbered by a 16-bit id: speakers, sections, labels, visit counts.
     pub const ids = std.math.maxInt(u16);
 };

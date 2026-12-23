@@ -73,7 +73,7 @@ line that should come up sometimes and not others, and the plain order for lines
 ## More than one
 
 `(pool 2)` after a pool's name has it say up to two candidates, one after another: the most specific, then the next
-by the same rules. Breakfast at the inn says two things:
+by the same rules. A pool gives at most eight at once. Breakfast at the inn says two things:
 
 ```river
 // two things said at breakfast

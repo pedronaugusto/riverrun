@@ -535,6 +535,34 @@ test "a pool is called, and its candidates are picked" {
     try o.has(.err, 4, 4, "the pool `kept` gives 2, but has 1 candidates");
 }
 
+test "a pool gives at most what a compiled story holds" {
+    var most = try checkOne(
+        \\== a
+        \\-> kept ->
+        \\-> end
+        \\== kept (pool 8)
+        \\= one     One.
+        \\= two     Two.
+        \\= three   Three.
+        \\= four    Four.
+        \\= five    Five.
+        \\= six     Six.
+        \\= seven   Seven.
+        \\= eight   Eight.
+    , .{});
+    defer most.deinit();
+    try expect.equal(@as(usize, 0), most.diags.list.items.len);
+    var o = try checkOne(
+        \\== a
+        \\-> kept ->
+        \\-> end
+        \\== kept (pool 9)
+        \\= one   One.
+    , .{});
+    defer o.deinit();
+    try o.only(.err, 4, 4, "the pool `kept` gives 9, more at once than a compiled story holds (8)");
+}
+
 test "a tag is one the host knows, where it may stand, with values of its type" {
     const schema: check.Schema = .{ .keys = &.{
         .{ .name = "at", .on = .{ .line = true }, .value = .number },

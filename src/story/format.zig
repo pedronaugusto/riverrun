@@ -21,6 +21,8 @@ pub const max_bytes = 64 * 1024 * 1024;
 pub const max_choices = 32;
 /// The most slots in one text, and branches of one alternative.
 pub const max_slots = 32;
+/// The most candidates a pool gives at once.
+pub const max_pick = 8;
 /// The deepest stack a condition or a list of arguments reaches.
 pub const max_stack = 64;
 /// The most nested calls (`->>`) a cursor holds: the executor's bound.

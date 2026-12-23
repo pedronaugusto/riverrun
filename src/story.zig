@@ -60,6 +60,7 @@ pub const Block = model.Block;
 
 pub const max_choices = format_.max_choices;
 pub const max_slots = format_.max_slots;
+pub const max_pick = format_.max_pick;
 pub const max_stack = format_.max_stack;
 pub const max_call_depth = format_.max_call_depth;
 

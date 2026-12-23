@@ -461,7 +461,7 @@ test "an action with an outcome holds its flow until the host gives the outcome"
     try t.expectEnd(0);
 }
 
-// Stories that break a bound: calls without end, jumps that say nothing, too many outcomes, a pool too generous.
+// Stories that break a bound: calls without end, jumps that say nothing, too many outcomes.
 fn unbounded() !testing.Built {
     var b: Builder = try .init(gpa);
     defer b.deinit();
@@ -476,8 +476,6 @@ fn unbounded() !testing.Built {
     for (&nine) |*e| e.* = .{ .call = .{ .action = check, .args = .empty, .result = done } };
     const owing = try testing.scene(&b, "owing");
     b.enter(owing, try b.node(.{ .step = .{ .line = .{ .text = try testing.words(&b, "owing", "Nine checks."), .effects = try b.effectList(&nine) } } }));
-    const generous = try b.section(.{ .name = "generous", .kind = .pool, .pick = 9, .visits = try b.visits("generous") });
-    try b.candidate(generous, .{ .name = "only", .entry = try say(&b, "only", "Only.", null), .visits = try b.visits("generous.only"), .seen = try b.state("generous.only") });
     return testing.finish(&b, gpa);
 }
 
@@ -507,7 +505,6 @@ test "every bound is a named error" {
     try expect.failure(error.NoProgress, s.next(flow));
     try s.start(flow, t.section("owing"));
     try expect.failure(error.TooManyOutcomes, s.next(flow));
-    try expect.failure(error.PickTooLarge, s.start(flow, t.section("generous")));
 }
 
 // A conversation in three lines; `before` puts a line ahead of them, `rename` moves the section.

@@ -42,6 +42,8 @@ pub const Error = error{
     TooManyItems,
     TooManyChoices,
     TooManySlots,
+    /// A pool that gives more candidates at once than `format.max_pick`.
+    PickTooLarge,
     /// The reserved scope, or the executor's facts, are not as the format says.
     BadReserved,
     /// A string table whose ids are not in strictly ascending order.

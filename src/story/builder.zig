@@ -390,6 +390,7 @@ pub const Builder = struct {
     // ------------------------------------------------------------ the graph
 
     pub fn section(b: *Builder, s: SectionIn) Error!model.SectionId {
+        if (s.pick > format.max_pick) return error.PickTooLarge;
         try b.sections.append(b.gpa, .{
             .name = try b.declName(s.name),
             .kind_name = try b.intern(s.kind_name),

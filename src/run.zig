@@ -43,7 +43,7 @@ pub const no_flow = host.no_flow;
 
 pub const max_flows = Session_.max_flows;
 pub const max_call_depth = Session_.max_call_depth;
-pub const max_pick = @import("run/pool.zig").max_pick;
+pub const max_pick = @import("story.zig").max_pick;
 pub const max_outcomes = @import("run/flow.zig").max_outcomes;
 
 pub const CursorReport = cursors.Report;
