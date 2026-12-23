@@ -726,12 +726,16 @@ const Reader = struct {
             try own.append(r.arena, try r.factsBlock());
         }
         var body: Body = .{ .leading = false };
+        // the indentation of the section's own rows: its first one's
+        var base: ?u32 = null;
         var subs: std.ArrayList(ast.Subsection) = .empty;
         while (r.i < r.lines.len) {
             const s = r.lines[r.i];
             if (s.indent == 0 and (std.mem.startsWith(u8, s.text.text, "==") or isDecl(s.text.text))) break;
             if (s.indent == 0 and std.mem.startsWith(u8, s.text.text, "= ")) {
                 if (try r.subsection()) |sub| try subs.append(r.arena, sub);
+                // what is under a part's rows was read with it: a row left over stands at no level
+                base = 0;
                 continue;
             }
             if (subs.items.len > 0 and s.indent == 0) {
@@ -739,7 +743,8 @@ const Reader = struct {
                 r.i += 1;
                 continue;
             }
-            try r.into(&body, s.indent, 0);
+            if (base == null) base = s.indent;
+            try r.into(&body, base.?, 0);
         }
         return .{
             .span = r.over(l, r.lines[r.i - 1]),
@@ -1532,6 +1537,26 @@ test "else follows a condition block, and nothing else" {
     try expect.equal(@as(usize, 2), body[0].kind.cond.otherwise.len);
     // an else after a condition written on its line is refused
     try expect.equal(@as(usize, 1), diags.errors());
+}
+
+test "a row stands at the level of one above it: a section's rows at its first's, and none between a row and what is under it" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { text: []const u8, line: u32, col: u32, rows: usize }{
+        .{ .text = "== a\n* Go.\n    First.\n  Second.\n* Stay.\n", .line = 4, .col = 3, .rows = 2 },
+        .{ .text = "== a\nBefore.\n= one\n    First.\n  Second.\n= two\n  Third.\n", .line = 5, .col = 3, .rows = 1 },
+        .{ .text = "== a\n  Under nothing.\nBefore.\n", .line = 3, .col = 1, .rows = 1 },
+    };
+    for (cases) |case| {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        var diags: source.Diagnostics = .{};
+        defer diags.deinit(gpa);
+        const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", case.text);
+        try expect.equal(@as(usize, 1), diags.list.items.len);
+        try std.testing.expectEqualStrings("this line's indentation matches nothing above it", diags.list.items[0].message);
+        try expect.equal(source.Place{ .line = case.line, .col = case.col }, f.place(diags.list.items[0].span));
+        try expect.equal(case.rows, f.sections[0].body.len);
+    }
 }
 
 test "any bytes are read or refused, never crash" {

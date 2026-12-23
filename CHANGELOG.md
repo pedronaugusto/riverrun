@@ -62,6 +62,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   over with none open, or in a line whose words or effects failed stays where it is.
 - Words chosen by a condition hold alternatives and selections, as the grammar says: every form parts its words at a
   `|` outside braces, and a `\{` or `\}` written for itself opens and closes none.
+- A row indented less than those above it under a choice, a line or a part, yet more than what it would belong to, is
+  an error at every level; at a section's, it was read as the section's own.
 
 ## [0.1.1] - 2026-12-20
 

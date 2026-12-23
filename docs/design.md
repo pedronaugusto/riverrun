@@ -62,7 +62,8 @@ its words begin:
 - **a statement:** a line, a choice (`*`, `+`), a gather (`-`), a condition (`{ … }`, `{ else }`) or a flow (`->`,
   `<-`).
 
-Indentation is spaces. What is indented under a row, deeper than it, belongs to it. `//` after a space, or at the
+Indentation is spaces. What is indented under a row, deeper than it, belongs to it. The rows under one row stand at
+one indentation, the first's, as a section's own do; a row at none that is open is an error. `//` after a space, or at the
 start of the words, begins a comment, which runs to the row's end; inside a bracket's quotes it is words. A row's
 line ending is LF or CRLF. A control character in a row (a carriage return on its own, a NUL, any C0 or C1 control
 but a tab, or DEL) is an error over that byte; the row is kept as it is written.
