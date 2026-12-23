@@ -4,6 +4,12 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- A speaker a module declares has its words in the string table under its qualified name, `cast:harbour.ada` and
+  `cast:harbour.ada:who`, as its name in the graph is; the root module's keep `cast:ada`. Two modules may each declare
+  a speaker of one name. A translation of a story with modules moves those ids.
+
 ### Fixed
 
 - A label written under what stands on a gather's row (a choice, a condition, another gather) is declared like any

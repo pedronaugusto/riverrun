@@ -80,15 +80,18 @@ fn external(c: *Compiler, x: *const sym.Extern) Error!ExternId {
     return id;
 }
 
-// A cast member's display and relation are words of the string table, by ids the cast's own key makes.
+// A cast member's display and relation are words of the string table, by ids its own name makes, qualified by its
+// module as every name is: two modules may each have an Ada.
 fn speaker(c: *Compiler, s: *const sym.Speaker) Error!story.CastId {
-    const display = try c.b.line(try c.arena.print("cast:{s}", .{s.key}), try escaped(c, s.display orelse s.key));
-    const relation: ?story.LineId = if (s.relation) |r| try c.b.line(try c.arena.print("cast:{s}:who", .{s.key}), try escaped(c, r)) else null;
+    const named = try c.qualified(s.module, s.key);
+    const id = try c.arena.print("cast:{s}", .{named});
+    const display = try c.b.line(id, try escaped(c, s.display orelse s.key));
+    const relation: ?story.LineId = if (s.relation) |r| try c.b.line(try c.arena.print("{s}:who", .{id}), try escaped(c, r)) else null;
     return c.b.castMember(.{
-        .name = if (s.extra) "" else try c.qualified(s.module, s.key),
+        .name = if (s.extra) "" else named,
         .display = display,
         .relation = relation,
-        .tags = try c.tags(s.tags, try c.arena.print("cast:{s}", .{s.key})),
+        .tags = try c.tags(s.tags, id),
         .extra = s.extra,
     });
 }

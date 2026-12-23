@@ -243,6 +243,48 @@ test "an outcome, the host's things and another module's names" {
     try t.end();
 }
 
+test "two modules may each have a speaker of one name, each with its own words" {
+    const t = try Told.init(gpa, &.{
+        \\module harbour
+        \\cast:
+        \\  ada  "Ada"  keeps the ferry
+        \\extras: a cellist
+        \\== letter
+        \\ADA: Mind the step.
+        \\A CELLIST: Good evening.
+        \\-> end
+        ,
+        \\cast:
+        \\  ada  "Aunt Ada"  her aunt
+        \\extras: a cellist
+        \\== start
+        \\ADA: Come in.
+        \\A CELLIST: Good morning.
+        \\-> harbour.letter
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("start"));
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "Aunt Ada", "Come in." },
+        .{ "a cellist", "Good morning." },
+        .{ "Ada", "Mind the step." },
+        .{ "a cellist", "Good evening." },
+    }) |want| {
+        const step = try t.session.next(.fromRaw(0));
+        try std.testing.expectEqualStrings(want[1], step.line.text);
+        try std.testing.expectEqualStrings(want[0], t.session.speaker(step.line.speaker.?).?);
+    }
+    try t.end();
+    // the words a translator is given, each under its own module's name
+    const ids = [_][]const u8{ "cast:ada", "cast:ada:who", "cast:harbour.ada", "cast:harbour.ada:who", "cast:harbour.a cellist" };
+    for (ids) |id| {
+        const found = for (0..t.words.len()) |i| {
+            if (std.mem.eql(u8, id, t.words.at(@intCast(i)).id_text)) break true;
+        } else false;
+        try std.testing.expect(found);
+    }
+}
+
 test "a registered kind's builtin is compiled for its package, and its pass adds a block" {
     const quest: check.Kind = .{ .name = "quest", .builtins = &.{.{ .name = "since", .params = &.{ .part, .int_fact }, .returns = .int }} };
     const Pass = struct {
