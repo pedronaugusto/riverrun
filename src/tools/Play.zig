@@ -405,7 +405,12 @@ pub fn inputs(p: *const Play) []const Input {
 /// fit what is waited for (a choice that is not offered or is closed, an outcome of the wrong kind, a fact or a
 /// clock that is not the player's to move, a command its package refuses, anything once the story stopped).
 pub fn give(p: *Play, input: Input) GiveError!void {
-    try p.take(input);
+    const stood_in = p.stand_ins.items.len;
+    p.take(input) catch |e| {
+        // nothing taken names what a refused input did
+        if (e == error.Refused) p.stand_ins.shrinkRetainingCapacity(stood_in);
+        return e;
+    };
     try p.log.append(p.gpa, try p.keep(input));
 }
 
@@ -453,7 +458,6 @@ pub fn restart(p: *Play) error{OutOfMemory}!void {
     p.log.clearRetainingCapacity();
     p.end();
     p.answers.clearRetainingCapacity();
-    p.stand_ins.clearRetainingCapacity();
     p.owed.clearRetainingCapacity();
     _ = p.log_arena.reset(.retain_capacity);
     try p.replay();
@@ -468,6 +472,8 @@ fn begin(p: *Play) GiveError!void {
     p.hand = null;
     p.owed.clearRetainingCapacity();
     p.owed_given = 0;
+    // what the inputs taken again name makes its own
+    p.stand_ins.clearRetainingCapacity();
     p.choosing = &.{};
     p.section = null;
     p.part = null;

@@ -116,6 +116,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Play.startWith` refusing a choice or an outcome leaves the play starting with nothing given.
 - A scene waiting to come up in a play is told, though another comes due during the one before it.
 - What each `--call`, `--set` and `--wait` told is told, though one before it left an outcome owed.
+- A name a play took for a thing of one kind is free for another once the input that named it is gone back from or
+  refused.
 
 ## [0.1.1] - 2026-12-20
 

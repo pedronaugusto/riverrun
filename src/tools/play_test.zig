@@ -979,6 +979,38 @@ test "what a story starts with is forgotten once another start is refused" {
     try std.testing.expect(!h.loaded.memory.get(met).boolean);
 }
 
+test "a name stands in for a thing only while an input taken names it so" {
+    var h: Held = undefined;
+    try h.init(bell,
+        \\facts:
+        \\  given:  ref of item     (game)
+        \\  keeper: ref of person   (game)
+        \\  caught(item): int from 0 to 3   (game)
+        \\== a
+        \\* Look.
+        \\  -> end
+    );
+    defer h.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const p = &h.p;
+    while (try p.next()) |_| {}
+    var inputs: [3]Play.Input = undefined;
+    for (&inputs, [_][]const u8{ ":set given = hilde", ":set keeper = hilde", ":set caught(hilde) = 9" }) |*to, row| {
+        var why: []const u8 = "";
+        to.* = (try script.read(arena.allocator(), p, row, &why)).?.input;
+    }
+    const as_item, const as_person, const past_bounds = inputs;
+    try p.give(as_item);
+    while (try p.next()) |_| {}
+    try expect.failure(error.Refused, p.give(as_person));
+    // gone back from, and refused: neither is an input that names an item so
+    try std.testing.expect(try p.back());
+    while (try p.next()) |_| {}
+    try expect.failure(error.Refused, p.give(past_bounds));
+    try p.give(as_person);
+}
+
 test "what a play tells is read until the next input, however much is told after it" {
     var h: Held = undefined;
     try h.init(plain,
