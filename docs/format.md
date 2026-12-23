@@ -304,7 +304,7 @@ marked closed.
 | 1 choose | a condition | 2 | `none` |
 | 2 sequence, 3 cycle, 4 once, 5 shuffle | empty | 1 to 32 | int fact |
 | 6 plural | an int | 0 | `none` |
-| 7 gender | an int (a cast index) or a ref | 0 | `none` |
+| 7 gender | one `int` term, an index into the cast, or a ref | 0 | `none` |
 
 A plural's or a gender's branches are the string table's, labelled by category, so each language has its own: a
 plural slot by CLDR's categories, a gender slot by `masculine`, `feminine`, `neuter` and `other`. The host gives a

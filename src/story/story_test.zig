@@ -267,3 +267,28 @@ test "an outcome is kept in a fact with one value: a call whose result is kept p
     _ = try b.effectList(&.{.{ .call = .{ .action = persuade, .args = .empty, .result = each } }});
     try expect.failure(error.BadKind, b.bytes(gpa));
 }
+
+test "a gender is asked of a member of the cast by an int written as it is, or of a thing" {
+    const gpa = std.testing.allocator;
+    const Case = enum { member, past_the_cast, below_it, a_fact, a_thing };
+    for (std.enums.values(Case)) |case| {
+        var b: Builder = try .init(gpa);
+        defer b.deinit();
+        const life = try b.scope("life");
+        const n = try b.fact(.{ .name = "n", .scope = life, .kind = .int });
+        const who = try b.fact(.{ .name = "who", .scope = life, .kind = .ref, .ref_kind = try b.refKind("person") });
+        _ = try b.castMember(.{ .name = "ada", .display = try b.line("cast.ada", "Ada") });
+        const asked: format.Term = switch (case) {
+            .member => .of(.int, try b.int(0)),
+            .past_the_cast => .of(.int, try b.int(1)),
+            .below_it => .of(.int, try b.int(-1)),
+            .a_fact => .of(.fact, n.raw()),
+            .a_thing => .of(.fact, who.raw()),
+        };
+        _ = try b.text(try b.line("a.friend", "{0:feminine: Amiga|other: Amigo}"), &.{.{ .kind = .gender, .expr = try b.expr(&.{asked}) }});
+        switch (case) {
+            .member, .a_thing => gpa.free(try b.bytes(gpa)),
+            .past_the_cast, .below_it, .a_fact => try expect.failure(error.BadExpression, b.bytes(gpa)),
+        }
+    }
+}

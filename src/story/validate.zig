@@ -460,7 +460,7 @@ const Want = union(enum) {
     of: Ty,
     /// A key, then a value of this type unless null: what writing a fact kept per thing takes.
     keyed: struct { key: Ty, value: ?Ty },
-    /// What a gender is asked of: a cast member, by its index (an int), or a thing (a ref).
+    /// What a gender is asked of: a cast member, by its index, an int written as it is; or a thing, any ref.
     gender,
     /// The values of these parameters, in order.
     args: Range,
@@ -566,10 +566,19 @@ fn expr(g: *const Graph, r: Range, want: Want) Error!void {
         .value => n == 1,
         .of => |ty| n == 1 and stack[0].eql(ty),
         .args => |params| n == params.len and paramsFit(g, params, stack[0..n]),
-        .gender => n == 1 and (stack[0].eql(.int) or stack[0].kind == @backingInt(facts.Kind.ref)),
+        .gender => n == 1 and (stack[0].kind == @backingInt(facts.Kind.ref) or isCastIndex(g, r)),
         .keyed => |kv| if (kv.value) |v| (n == 2 and stack[0].eql(kv.key) and stack[1].eql(v)) else (n == 1 and stack[0].eql(kv.key)),
     };
     if (!fits) return error.BadExpression;
+}
+
+// Whether `r`, whose terms were checked, is one int naming a member of the cast by its index.
+fn isCastIndex(g: *const Graph, r: Range) bool {
+    if (r.len != 1) return false;
+    const word = g.get(.terms, r.start);
+    if (@as(u8, @truncate(word)) != @backingInt(Term.Op.int)) return false; // safe: the low byte is the op
+    const i = g.get(.ints, word >> 8);
+    return i >= 0 and i < g.len(.cast);
 }
 
 // A query's arguments off the stack, its answer on: the stack's new depth.
