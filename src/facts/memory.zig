@@ -28,6 +28,9 @@ pub const Memory = struct {
     /// By fact: a fact kept per thing's values, by key in the order first set, so a snapshot writes them
     /// in one order; empty for the others.
     keyed: []std.array_hash_map.Auto(Key, Keyed),
+    /// By fact: the stamp of the last reset that took away the keys it held, when every key it holds no value for
+    /// last changed.
+    cleared: []u64,
     changes: Changes,
 
     /// A store for `schema`'s facts, each at its initial value.
@@ -39,7 +42,10 @@ pub const Memory = struct {
         const keyed = try gpa.alloc(std.array_hash_map.Auto(Key, Keyed), schema.facts.len);
         errdefer gpa.free(keyed);
         @memset(keyed, .empty);
-        return .{ .gpa = gpa, .schema = schema, .values = values, .keyed = keyed, .changes = try .init(gpa, schema.facts.len) };
+        const cleared = try gpa.alloc(u64, schema.facts.len);
+        errdefer gpa.free(cleared);
+        @memset(cleared, 0);
+        return .{ .gpa = gpa, .schema = schema, .values = values, .keyed = keyed, .cleared = cleared, .changes = try .init(gpa, schema.facts.len) };
     }
 
     pub fn deinit(m: *Memory) void {
@@ -47,6 +53,7 @@ pub const Memory = struct {
         m.gpa.free(m.values);
         for (m.keyed) |*k| k.deinit(m.gpa);
         m.gpa.free(m.keyed);
+        m.gpa.free(m.cleared);
         m.changes.deinit(m.gpa);
         m.* = undefined;
     }
@@ -95,7 +102,7 @@ pub const Memory = struct {
         .keyStamp = struct {
             fn f(ptr: *anyopaque, fact: FactId, key: Key) u64 {
                 const m: *Memory = @ptrCast(@alignCast(ptr)); // safe: made by `store` from a *Memory
-                return if (m.keyed[fact.raw()].get(key)) |k| k.stamp else 0;
+                return if (m.keyed[fact.raw()].get(key)) |k| k.stamp else m.cleared[fact.raw()];
             }
         }.f,
     };
@@ -145,8 +152,10 @@ pub const Memory = struct {
             if (!d.scope.eql(scope)) continue;
             const id: FactId = .fromRaw(@intCast(i)); // safe: validated to max_facts
             if (d.key != .none) {
-                if (m.keyed[i].count() > 0) m.changes.mark(id);
+                if (m.keyed[i].count() == 0) continue;
                 m.keyed[i].clearRetainingCapacity();
+                m.changes.mark(id);
+                m.cleared[i] = m.changes.now();
                 continue;
             }
             m.put(id, d.start());
@@ -289,6 +298,12 @@ test "a fact kept per thing holds a value only for the keys set, each with its o
     try expect.failure(error.WrongKey, s.setKey(.fromRaw(1), 7, .{ .boolean = true }));
     _ = try store_.apply(s, .{ .change = .{ .fact = opinion, .key = 7, .by = 10 } });
     try expect.equal(@as(i64, -40), s.getKey(opinion, 7).int);
+    // a reset changes every key it takes a value from, and each is stamped so
+    const before = s.changes().now();
     m.reset(world);
     try expect.equal(@as(i64, 0), s.getKey(opinion, 7).int);
+    try std.testing.expect(s.keyStamp(opinion, 7) > before);
+    const cleared = s.keyStamp(opinion, 7);
+    m.reset(world);
+    try expect.equal(cleared, s.keyStamp(opinion, 7));
 }

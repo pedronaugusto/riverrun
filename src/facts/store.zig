@@ -51,7 +51,8 @@ pub const Store = struct {
         getKey: *const fn (ptr: *anyopaque, fact: FactId, key: Key) Value,
         /// Sets it for `key`; marks the fact changed, and the key's own stamp, if the value differs.
         setKey: *const fn (ptr: *anyopaque, fact: FactId, key: Key, v: Value) SetError!void,
-        /// The stamp of the key's last change, 0 if it never changed: a watcher of one key compares it.
+        /// The stamp of the key's last change, 0 if it never changed: a watcher of one key compares it. A key whose
+        /// value a reset or a restore took away changed then; one that never held a value may be stamped so too.
         keyStamp: *const fn (ptr: *anyopaque, fact: FactId, key: Key) u64,
         /// A bounded int's bounds, which a change is clamped to; null for any other fact.
         bounds: *const fn (ptr: *anyopaque, fact: FactId) ?value.Bounds,

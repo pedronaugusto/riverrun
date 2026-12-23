@@ -26,6 +26,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   of sections is checked as fast, for its size, as a small one.
 - A snapshot holding a fact that was kept per something else than the story keeps it per now (things, then items) is
   restored, that fact dropped and reported as one of another kind is; the snapshot was refused whole.
+- A scope reset or restored wakes the conditions that read one key of a fact kept per thing, when it takes that key's
+  value away: `Memory` stamps the key as changed then.
 
 ## [0.1.1] - 2026-12-20
 

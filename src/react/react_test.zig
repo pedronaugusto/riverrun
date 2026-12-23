@@ -368,3 +368,34 @@ test "conditions taken out of a list one by one leave the rest filed where they 
     _ = try w.add(when, 9, .{});
     try expect.equal(@as(u32, 9), (try w.step())[0].user);
 }
+
+test "a scope reset or restored wakes what reads one key of a fact kept per thing" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const person = try b.refKind("person");
+    const seen = try b.fact(.{ .name = "seen", .scope = world, .kind = .boolean, .key = .{ .ref = person } });
+    const when = try b.expr(&.{ .of(.this, person.raw()), .of(.keyed, seen.raw()) });
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer w.deinit();
+    _ = try w.add(when, 0, .{ .this = 7 });
+    var saved: std.Io.Writer.Allocating = .init(gpa);
+    defer saved.deinit();
+    try facts.snapshot.write(&f.memory, &saved.writer, world, f.story.hash());
+    try f.memory.setKey(seen, 7, .{ .boolean = true });
+    try std.testing.expect((try w.step())[0].holds);
+    f.memory.reset(world);
+    const reset = try w.step();
+    try expect.equal(@as(usize, 1), reset.len);
+    try std.testing.expect(!reset[0].holds);
+    try f.memory.setKey(seen, 7, .{ .boolean = true });
+    try std.testing.expect((try w.step())[0].holds);
+    // a save from before the key held anything
+    _ = try facts.snapshot.read(&f.memory, f.arena.allocator(), world, f.story.hash(), saved.written());
+    const restored = try w.step();
+    try expect.equal(@as(usize, 1), restored.len);
+    try std.testing.expect(!restored[0].holds);
+}
