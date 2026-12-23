@@ -111,6 +111,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   thousands stopped the reader.
 - `{ else }` after a gather's mark, a part's heading or a condition on its row is refused; what was under it was always
   said.
+- Words after a section's kind, `== bounty (quest) [title a]`, between `when` and its braces, `when not { met }`, and
+  after a facts heading's scope are refused; they were read as nothing.
 
 ## [0.1.1] - 2026-12-20
 

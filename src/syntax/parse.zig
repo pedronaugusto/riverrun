@@ -209,7 +209,7 @@ const Reader = struct {
             try r.report(l, "`facts (` needs its scope and `):`", .{});
             return null;
         };
-        if (!std.mem.endsWith(u8, t, "):")) try r.report(l, "a facts heading ends with `):`", .{});
+        if (!std.mem.eql(u8, t[close..], "):")) try r.report(l, "a facts heading ends with `):`", .{});
         return .{ .name = r.name(l.text.cut("facts (".len, close).trim()), .span = l.text.cut("facts ".len, close + 1).span(r.file) };
     }
 
@@ -712,7 +712,11 @@ const Reader = struct {
         var kind_span: ?source.Span = null;
         if (paren) |p| {
             kind = try r.kindOf(l, head.from(p));
-            if (std.mem.findScalarPos(u8, head.text, p, ')')) |close| kind_span = head.cut(p, close + 1).span(r.file);
+            if (std.mem.findScalarPos(u8, head.text, p, ')')) |close| {
+                kind_span = head.cut(p, close + 1).span(r.file);
+                const more = head.from(close + 1).trim();
+                if (more.text.len > 0) try r.reportAt(more.span(r.file), "nothing follows a section's kind on its row: its tags stand in brackets on the rows under it", .{});
+            }
         }
         // its tags, in brackets on the rows under its heading
         var heading: Body = .{ .leading = true };
@@ -809,6 +813,8 @@ const Reader = struct {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Invalid => null,
             };
+            const before = t.cut("when".len, open).trim();
+            if (before.text.len > 0) try r.reportAt(before.span(r.file), "a condition stands whole in its braces, `when {{ condition }}`: `{s}` is outside them", .{before.text});
             when_span = t.cut(open, close + 1).span(r.file);
             t = t.from(close + 1).trim();
         }
@@ -1647,6 +1653,9 @@ test "each mark design B refuses is reported where it is written, naming the for
         .{ .text = "== a\n{ x }\n  Hi.\n- { else }\n  Go.\n", .line = 4, .col = 3, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
         .{ .text = "== a\n{ x } { else }\n  Go.\n", .line = 2, .col = 7, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
         .{ .text = "== a\n= b { else }\n  Go.\n", .line = 2, .col = 5, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
+        .{ .text = "== a (quest) [title b]\n", .line = 1, .col = 14, .message = "nothing follows a section's kind on its row: its tags stand in brackets on the rows under it" },
+        .{ .text = "== a (pool)\n= b when not { met } Go.\n", .line = 2, .col = 10, .message = "a condition stands whole in its braces, `when { condition }`: `not` is outside them" },
+        .{ .text = "facts (life) (kept):\n  met: bool\n", .line = 1, .col = 1, .message = "a facts heading ends with `):`" },
         .{ .text = "== a\n[x]\n- (ask)\n  [t]\n", .line = 3, .col = 1, .message = "nothing can be indented under a gather" },
     };
     for (cases) |case| {
