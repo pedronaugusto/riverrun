@@ -40,7 +40,7 @@ pub fn pick(cx: eval.Context, pool: story.Section) Error!Picks {
         try matched.append(cx.arena, .{ .index = index, .specificity = c.specificity, .seen = cx.store.get(c.seen).int, .key = rng.next() });
     }
     std.mem.sortUnstable(Ranked, matched.items, {}, before);
-    if (weighted(cx, pool)) draw(cx, matched.items, &rng);
+    if (weighted(cx, pool)) draw(cx, matched.items, pool.pick, &rng);
     var out: Picks = .{};
     for (matched.items[0..@min(matched.items.len, pool.pick)]) |r| {
         const c = cx.story.candidate(r.index);
@@ -59,13 +59,14 @@ fn weighted(cx: eval.Context, pool: story.Section) bool {
     return false;
 }
 
-// Reorders the most specific of `ranked`, already first, by draws in weight; the rest keep their order.
-fn draw(cx: eval.Context, ranked: []Ranked, rng: *std.Random.SplitMix64) void {
+// Draws the first `count` of `ranked` by weight from its most specific, already first, as far as they go; past
+// those the rest keep their order.
+fn draw(cx: eval.Context, ranked: []Ranked, count: usize, rng: *std.Random.SplitMix64) void {
     if (ranked.len == 0) return;
     var top: usize = 1;
     while (top < ranked.len and ranked[top].specificity == ranked[0].specificity) top += 1;
     var placed: usize = 0;
-    while (placed < top) : (placed += 1) {
+    while (placed < @min(top, count)) : (placed += 1) {
         var total: u64 = 0;
         for (ranked[placed..top]) |r| total += weightOf(cx, r.index);
         var at = rng.next() % total;
