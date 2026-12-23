@@ -26,16 +26,18 @@
 //! wakes only the conditions whose moment came; one moving back (a restored
 //! moment) wakes all that read it.
 //!
-//! A `(moment)` is what happened: it holds the value the host wrote until a
-//! step has evaluated every condition marked, then goes back to its initial
-//! value, so a condition that read it falls at the next step.
+//! A `(moment)` is what happened: it holds the value the host wrote until
+//! every condition that reads it has been evaluated, then goes back to its
+//! initial value at the end of that step, so a condition that read it falls
+//! at the next step.
 //!
 //! What a step reports is every condition it evaluated and what it holds
 //! now: a client keeps what it held before, as a rule keeps it in the facts,
 //! so a report survives a save. Nothing allocates in a step once the
 //! conditions are added; a step with a budget evaluates that many and leaves
-//! the rest marked, first in line next step, so a budget changes when, never
-//! what.
+//! the rest marked, first in line next step, so each marked condition is
+//! evaluated in its turn however many keep changing, and a budget changes
+//! when, never what.
 
 const std = @import("std");
 const aegis = @import("aegis");
@@ -149,6 +151,10 @@ changes_of: []std.ArrayList(u32),
 /// The story's moments, cleared once every condition has seen them.
 moments: []const FactId,
 marked: std.bit_set.Dynamic = .{},
+/// The conditions marked that have yet to see a moment held now, or to be evaluated at all.
+unseen: std.bit_set.Dynamic = .{},
+/// The condition the last step's budget stopped at, the first of the next's; 0 when it ran out of none.
+from: usize = 0,
 /// Bumped stamps since the last step.
 bumped: std.ArrayList(StampKey) = .empty,
 watcher: facts.Watcher,
@@ -229,6 +235,7 @@ pub fn deinit(w: *Watch) void {
     gpa.free(w.changes_of);
     gpa.free(w.moments);
     w.marked.deinit(gpa);
+    w.unseen.deinit(gpa);
     w.bumped.deinit(gpa);
     w.interest.deinit(gpa);
     gpa.free(w.changed);
@@ -257,6 +264,7 @@ pub fn add(w: *Watch, terms: Range, user: u32, f: For) Error!CondId {
     if (!reuse) {
         try w.conds.ensureUnusedCapacity(w.gpa, 1);
         try w.marked.resize(w.gpa, w.conds.items.len + 1, false);
+        try w.unseen.resize(w.gpa, w.conds.items.len + 1, false);
     }
     var c: Cond = .{ .terms = terms, .user = user, .this = f.this };
     errdefer {
@@ -270,6 +278,7 @@ pub fn add(w: *Watch, terms: Range, user: u32, f: For) Error!CondId {
         w.conds.items[id] = c;
     } else w.conds.appendAssumeCapacity(c);
     w.marked.set(id);
+    w.unseen.set(id);
     w.added_since = true;
     return .fromRaw(id);
 }
@@ -285,6 +294,7 @@ pub fn remove(w: *Watch, cond: CondId) error{OutOfMemory}!void {
     release(w.gpa, c);
     c.* = .{ .terms = .empty, .user = 0, .this = facts.Value.no_ref, .live = false };
     w.marked.unset(id);
+    w.unseen.unset(id);
     w.free.appendAssumeCapacity(id);
 }
 
@@ -345,6 +355,7 @@ pub fn bump(w: *Watch, family: []const u8, keyed: []const facts.Value) Error!voi
 /// Marks every condition, as after a restore that changed facts the store did not stamp.
 pub fn markAll(w: *Watch) void {
     w.marked.setAll();
+    w.unseen.setAll();
 }
 
 /// The conditions evaluated this step, in the order added, each with what it holds now. Valid until the next step.
@@ -355,20 +366,30 @@ pub fn step(w: *Watch) Error![]const Evaluated {
     try w.markChanged();
     w.evaluated.clearRetainingCapacity();
     var budget = w.options.budget orelse std.math.maxInt(u32);
-    var it = w.marked.iterator(.{});
-    while (it.next()) |i| {
-        if (budget == 0) break;
-        budget -= 1;
-        w.marked.unset(i);
-        const c = &w.conds.items[i];
-        if (!c.live) continue;
-        const cx = w.contextOf(c);
-        const now = try run.eval.condition(cx, c.terms);
-        try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
-        for (c.thresholds.items) |t| try w.arm(cx, t);
+    var stopped: ?usize = null;
+    // from the condition the last step's budget stopped at, then round from the first added
+    walk: for ([_]bool{ true, false }) |rest| {
+        var it = w.marked.iterator(.{});
+        while (it.next()) |i| {
+            if ((i >= w.from) != rest) continue;
+            const c = &w.conds.items[i];
+            if (c.live and budget == 0) {
+                stopped = i;
+                break :walk;
+            }
+            w.marked.unset(i);
+            w.unseen.unset(i);
+            if (!c.live) continue;
+            budget -= 1;
+            const cx = w.contextOf(c);
+            const now = try run.eval.condition(cx, c.terms);
+            try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
+            for (c.thresholds.items) |t| try w.arm(cx, t);
+        }
     }
-    // a moment is over once every condition has seen it; with a budget it waits for the rest
-    if (w.marked.count() == 0) for (w.moments) |m| {
+    w.from = stopped orelse 0;
+    // a moment is over once every condition that reads it has seen it
+    if (w.unseen.count() == 0) for (w.moments) |m| {
         const start = w.story.fact(m).start();
         if (!w.store.get(m).eql(start)) try w.store.set(m, start);
     };
@@ -429,13 +450,18 @@ fn changedOne(w: *Watch, f: FactId, key: ?facts.Key, before: u64) Error!void {
         if (!changes.changedSinceRestored(f) or changes.restored[c.at.raw()] >= changes.stamps[f.raw()]) continue;
         try w.store.set(c.at, .{ .int = w.store.get(c.clock).int });
     }
-    for (w.by_fact[f.raw()].items) |ci| w.marked.set(ci);
+    const decl = w.story.fact(f);
+    const happened = decl.role == .moment and !w.store.get(f).eql(decl.start());
+    for (w.by_fact[f.raw()].items) |ci| {
+        w.marked.set(ci);
+        if (happened) w.unseen.set(ci);
+    }
     if (key) |k| {
         if (w.by_key.get(.{ .fact = f.raw(), .key = k })) |l| for (l.items) |ci| w.marked.set(ci);
     } else for (w.keys_of[f.raw()].keys()) |k| if (w.store.keyStamp(f, k) > before) {
         if (w.by_key.get(.{ .fact = f.raw(), .key = k })) |l| for (l.items) |ci| w.marked.set(ci);
     };
-    if (w.story.fact(f).role == .clock) w.clockMoved(f);
+    if (decl.role == .clock) w.clockMoved(f);
 }
 
 fn clockMoved(w: *Watch, clock: FactId) void {

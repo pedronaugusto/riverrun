@@ -879,12 +879,13 @@ What happens when facts change, rather than when a flow is told, is the `react` 
   changed (the store's stamps, the stamps the host bumped, the clocks' moves) and evaluates what was filed there,
   in the order the conditions were added, each once: a clock ticking wakes only the comparisons whose moment came,
   and one moving back, a restored moment, wakes every comparison with it.
-- **A moment is over once every condition marked has seen it:** at the end of a step that leaves nothing marked, each
-  moment goes back to its initial value, so what read it falls at the next step and can rise again at the next
-  moment. With a budget, moments wait for the rest.
+- **A moment is over once every condition that reads it has seen it:** at the end of the step that evaluated the last
+  of them, each moment goes back to its initial value, so what read it falls at the next step and can rise again at
+  the next moment. With a budget, moments wait for those left, however much else is marked meanwhile.
 - **A step reports what it evaluated and what each holds now;** a client keeps what each held before, as rules keep
   it in the facts, so the report survives a save. Nothing allocates in a step once the conditions are added; a
-  budget evaluates that many and leaves the rest first in line, so it changes when, never what.
+  budget evaluates that many and leaves the rest first in line, so every marked condition has its turn and a budget
+  changes when, never what.
 - **`Rules` fires a story's rules sections over a `Watch`.** What each rule last held is kept in the reserved scope
   (`rule.<section>.<rule>`), so a restored save fires nothing twice; a rule true when the story first starts fires
   at the first step. A step is one round and returns the rules that fired with their effects, emitted; the host

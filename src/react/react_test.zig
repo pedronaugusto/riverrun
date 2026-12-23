@@ -503,3 +503,38 @@ test "a comparison of two builtins that move with clocks wakes when either clock
     try f.memory.set(day, .{ .int = 7 });
     try std.testing.expect(!(try w.step())[0].holds);
 }
+
+test "with a budget every marked condition is evaluated in its turn, and a moment is over once those that read it have seen it" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const hour = try b.fact(.{ .name = "hour", .scope = world, .kind = .int, .role = .game });
+    const bell = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const busy = try b.expr(&.{ .of(.fact, hour.raw()), .of(.int, try b.int(0)), .of(.gt, 0) });
+    const rung = try b.expr(&.{.of(.happened, bell.raw())});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{ .budget = 1 });
+    defer w.deinit();
+    // two conditions that something changes before every step, and one that reads the moment, added last
+    _ = try w.add(busy, 0, .{});
+    _ = try w.add(busy, 1, .{});
+    _ = try w.add(rung, 2, .{});
+    for (0..3) |_| _ = try w.step();
+    try f.memory.set(bell, .{ .boolean = true });
+    var order: [6]u32 = undefined;
+    for (&order, 1..) |*user, t| {
+        try f.memory.set(hour, .{ .int = @intCast(t) }); // safe: a few
+        const evaluated = try w.step();
+        try expect.equal(@as(usize, 1), evaluated.len);
+        user.* = evaluated[0].user;
+        // held until the condition that reads it was evaluated, though the others are marked still
+        if (t < 3) try std.testing.expect(f.memory.get(bell).boolean);
+        if (t == 3) {
+            try std.testing.expect(evaluated[0].holds);
+            try std.testing.expect(!f.memory.get(bell).boolean);
+        }
+    }
+    try expect.equalSlices(u32, &.{ 0, 1, 2, 0, 1, 2 }, &order);
+}
