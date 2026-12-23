@@ -147,13 +147,17 @@ fn valueFirst(c: *Checker, u: *Unit, s: *const ast.Stmt, k: *const ast.Cond) Err
     const e = &k.cond;
     // a name or a query's answer, as a value a line says is written; a sum or a comparison stays a condition
     if (e.kind != .name and e.kind != .call) return false;
-    const t = try exprs.typeOf(c, u.scope, e) orelse {
-        // what is wrong with it is said once, and the row is walked as written
+    const before = c.diags.list.items.len;
+    const typed = try exprs.typeOf(c, u.scope, e);
+    // what is wrong with it, an argument of a query that has a type among it, is said once, and the row is walked as
+    // written
+    const t = if (c.diags.list.items.len == before) typed else null;
+    if (t == null) {
         try body(c, u, k.body);
         return true;
-    };
+    }
     // a visit count before a row is a condition, true once the place was seen (`{ kitchen } Again.`)
-    const sayable = switch (t) {
+    const sayable = switch (t.?) {
         .text, .one_of => true,
         .int => !exprs.isVisits(c, e),
         else => false,
@@ -162,7 +166,7 @@ fn valueFirst(c: *Checker, u: *Unit, s: *const ast.Stmt, k: *const ast.Cond) Err
         .line => {},
         .condition => {
             // a condition after all, typed once
-            try exprs.typedCondition(c, e, t);
+            try exprs.typedCondition(c, e, t.?);
             if (never(c, e)) try c.warn(e.span, "this condition can never hold: what it gates is never said", .{});
             try body(c, u, k.body);
             return true;

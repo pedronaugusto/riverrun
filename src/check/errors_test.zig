@@ -823,6 +823,18 @@ test "the host's things are named by their ids, checked against its manifest" {
     try o.only(.err, 6, 34, "the game has no item_kind called `wolf_pelf`");
 }
 
+test "a query's argument is refused once on a row that begins with the query's answer" {
+    var o = try checkOne(
+        \\extern:
+        \\  name(ref of person) -> text
+        \\== a
+        \\{name(bob)} has the parcel.
+        \\-> end
+    , .{ .things = &.{.{ .kind = "person", .ids = &.{"margaret"} }} });
+    defer o.deinit();
+    try o.only(.err, 4, 7, "the game has no person called `bob`");
+}
+
 test "a clock is an int" {
     var o = try checkOne(
         \\facts:

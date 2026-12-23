@@ -82,6 +82,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   line.
 - What a package's pass adds past what a compiled story holds is reported by the package's name, not as the last
   section's; `compile.run` returns `PassFailed` for it.
+- An error in the argument of a query a row begins with is said once.
 - A set gains and loses an item written with digits, `[lived += 1969]`, as it is asked for one.
 
 ## [0.1.1] - 2026-12-20
