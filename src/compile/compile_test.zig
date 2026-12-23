@@ -731,6 +731,43 @@ test "a migration runs once, when an older save loads, and never in a new game" 
     try expect.equal(@as(usize, 0), (try rules.migrate()).len);
 }
 
+test "a save several versions behind is migrated a version at a time, whatever its version says it is" {
+    const t = try Told.init(gpa, &.{
+        \\version: 3
+        \\facts (world):
+        \\  honor:  int
+        \\  karma:  int
+        \\== fixes (rules)
+        \\= karma_is_honor   when { honor > 50 }
+        \\  [migrate 3]
+        \\  [karma = honor]
+        \\= honor_is_wide
+        \\  [migrate 2]
+        \\  [honor += 100]
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    var owners: [facts.max_scopes]u64 = @splat(0);
+    var rules: react.Rules = try .init(gpa, &t.story, t.memory.store(), &t.host, &owners, .{});
+    defer rules.deinit();
+    const version = t.story.versionFact();
+    // the version a save keeps is any int its bytes hold
+    for ([_]i64{ 1, std.math.minInt(i64) }) |saved| {
+        try t.memory.set(version, .{ .int = saved });
+        try t.memory.set(t.fact("honor"), .{ .int = 5 });
+        try t.memory.set(t.fact("karma"), .{ .int = 0 });
+        const fired = try rules.migrate();
+        try expect.equal(@as(usize, 2), fired.len);
+        try std.testing.expectEqualStrings("honor_is_wide", fired[0].name);
+        for (fired) |f| for (f.effects) |e| {
+            _ = try facts.apply(t.memory.store(), e);
+        };
+        try expect.equal(@as(i64, 105), t.memory.get(t.fact("karma")).int);
+        try expect.equal(@as(i64, 3), t.memory.get(version).int);
+    }
+    try t.memory.set(version, .{ .int = std.math.maxInt(i64) });
+    try expect.equal(@as(usize, 0), (try rules.migrate()).len);
+}
+
 const delivery_schema: check.Schema = .{ .keys = &.{
     .{ .name = "delivery", .on = .{ .line = true }, .value = .text },
     .{ .name = "pause", .on = .{ .line = true }, .value = .number },

@@ -143,28 +143,44 @@ pub fn start(r: *Rules) Error!void {
 }
 
 /// After a save is restored: each migration to a version past the save's and no later than the story's, in the
-/// order of their versions and then as written, whose condition holds (or which has none). The save's version is
-/// then the story's, so each runs once. Empty for a save of this version.
+/// order of their versions and then as written, whose condition holds (or which has none), each worked out over what
+/// those before it leave. The save's version is then the story's, so each runs once. Empty for a save of this
+/// version. One that fails has fired nothing, and the save is of its version still.
 pub fn migrate(r: *Rules) Error![]const Fired {
     r.fired.clearRetainingCapacity();
     r.watch.met = null;
+    errdefer r.fired.clearRetainingCapacity();
     const s = r.watch.story;
+    const a = r.watch.arena.allocator();
     const saved = r.watch.store.get(s.versionFact()).int;
-    const now: i64 = s.version();
-    var ahead: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
-    var to = saved + 1;
-    while (to <= now) : (to += 1) for (0..s.len(.sections)) |i| {
-        const sec = s.section(.fromRaw(@intCast(i))); // safe: below a u32 count
+    if (saved >= s.version()) return r.fired.items;
+    var due: std.ArrayList(Rule) = .empty;
+    for (0..s.len(.sections)) |i| {
+        const id: story.SectionId = .fromRaw(@intCast(i)); // safe: below a u32 count
+        const sec = s.section(id);
         if (sec.kind != .rules) continue;
         for (0..sec.candidates.len) |k| {
             const index = sec.candidates.start + @as(u32, @intCast(k)); // safe: below a u32 length
-            const c = s.candidate(index);
-            if (c.migrate != to) continue;
-            if (!try run.eval.condition(r.watch.context(), c.when)) continue;
-            try r.fire(.{ .section = .fromRaw(@intCast(i)), .candidate = index }, c, &ahead); // safe: below a u32 count
+            const to = s.candidate(index).migrate;
+            if (to != 0 and to > saved) try due.append(a, .{ .section = id, .candidate = index });
         }
-    };
-    if (saved < now) try r.watch.store.set(s.versionFact(), .{ .int = now });
+    }
+    // stable, so those of one version run as written
+    std.mem.sort(Rule, due.items, s, struct {
+        fn before(of: *const story.Story, x: Rule, y: Rule) bool {
+            return of.candidate(x.candidate).migrate < of.candidate(y.candidate).migrate;
+        }
+    }.before);
+    var kept: facts.Ahead = .init(r.watch.store, a);
+    var ahead: facts.Ahead = .init(kept.store(), a);
+    var cx = r.watch.context();
+    cx.store = ahead.store();
+    for (due.items) |rule| {
+        const c = s.candidate(rule.candidate);
+        if (try run.eval.condition(cx, c.when)) try r.fire(rule, c, &ahead);
+    }
+    try kept.store().set(s.versionFact(), .{ .int = s.version() });
+    try kept.commit();
     return r.fired.items;
 }
 

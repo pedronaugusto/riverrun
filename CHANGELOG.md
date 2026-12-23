@@ -50,6 +50,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   else is marked.
 - A `Watch.step` or `Rules.step` that fails loses nothing: every condition it had marked stays marked, no rule is
   recorded as fired, moments are held, and the next step does what it would have.
+- `Rules.migrate` works each migration out over what those of the versions before it leave, so a save several versions
+  behind ends where one migrated at every version would; and a save whose version is past any a story has, either way,
+  is migrated or left alone at once.
 
 ## [0.1.1] - 2026-12-20
 

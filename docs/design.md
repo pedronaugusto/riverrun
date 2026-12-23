@@ -908,6 +908,8 @@ start() · migrate() → fired
 - **Migrations:** the version a save was taken under is a fact of the reserved scope. `start` marks a new game of
   the story's version; `migrate`, after a restore, fires each migration to a version past the save's and no later
   than the story's, in order, whose condition holds, then marks the save of the story's version, so each runs once.
+  Each is worked out over what those before it leave, so a save several versions behind ends where one migrated at
+  every version would.
 
 Built.
 
