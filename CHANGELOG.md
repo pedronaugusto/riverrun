@@ -107,6 +107,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - An expression nests 32 parentheses, calls and `not`s deep, as its message says, where it held four parentheses. One
   that holds more values at once than a compiled story works out, 64, is refused where it is written.
 - An expression that begins with a letter no name holds, `été`, is reported with the whole letter.
+- A row of gathers or conditions one after another nests at most 32 deep, as rows do, and is refused past that; one of
+  thousands stopped the reader.
 
 ## [0.1.1] - 2026-12-20
 

@@ -824,7 +824,7 @@ const Reader = struct {
             // a candidate written on its one row, which has the row's id and what is under the row
             const one = try r.arena.alloc(ast.Stmt, 1);
             const inline_line: Line = .{ .indent = l.indent, .text = t, .id = l.id };
-            stmts = if (try r.stmtOf(inline_line, body.under())) |st| blk: {
+            stmts = if (try kept(r.onRow(inline_line, body.under(), 0))) |st| blk: {
                 one[0] = st;
                 break :blk one;
             } else &.{};
@@ -883,20 +883,31 @@ const Reader = struct {
                 try r.into(&body, base, depth + 1);
             }
         }
-        return r.stmtOf(l, body.under());
+        return kept(r.stmtFrom(l, body.under(), depth));
     }
 
-    fn stmtOf(r: *Reader, l: Line, under_row: Under) Error!?ast.Stmt {
-        return r.stmtFrom(l, under_row) catch |err| switch (err) {
+    // A statement, or null for one that was refused.
+    fn kept(st: Fail!ast.Stmt) Error!?ast.Stmt {
+        return st catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid => return null,
         };
     }
 
+    // The statement `l` is the rest of a row of, after a part's heading, a gather's mark or a condition: as deep in
+    // the tree as one indented under it.
+    fn onRow(r: *Reader, l: Line, under_row: Under, depth: usize) Fail!ast.Stmt {
+        if (depth == max_depth) {
+            try r.report(l, "the story nests deeper than {d}", .{max_depth});
+            return error.Invalid;
+        }
+        return r.stmtFrom(l, under_row, depth + 1);
+    }
+
     // The statement on `l`, with what is under it. A line or a choice has its id and the tags first under it; a
     // statement written after a condition or a gather on the row has them, and the condition or the gather none.
-    fn stmtFrom(r: *Reader, l: Line, under_row: Under) Fail!ast.Stmt {
-        const kind = try r.kindOfStmt(l, under_row);
+    fn stmtFrom(r: *Reader, l: Line, under_row: Under, depth: usize) Fail!ast.Stmt {
+        const kind = try r.kindOfStmt(l, under_row, depth);
         const owns = kind == .line or kind == .choice;
         const end = @max(l.span(r.file).end, under_row.end() orelse 0);
         const span: source.Span = .{ .file = r.file, .start = l.text.at, .end = end };
@@ -907,7 +918,7 @@ const Reader = struct {
         return .{ .span = span, .tags = try tags.toOwnedSlice(r.arena), .kind = kind };
     }
 
-    fn kindOfStmt(r: *Reader, l: Line, under_row: Under) Fail!@FieldType(ast.Stmt, "kind") {
+    fn kindOfStmt(r: *Reader, l: Line, under_row: Under, depth: usize) Fail!@FieldType(ast.Stmt, "kind") {
         const t = l.text;
         if (std.mem.startsWith(u8, t.text, "->") or std.mem.eql(u8, t.text, "<-")) return r.leaf(l, under_row, .{ .flow = try r.flowOf(l, t) });
         if (t.text.len > 0 and t.text[0] == '~') {
@@ -915,7 +926,7 @@ const Reader = struct {
             return error.Invalid;
         }
         if (std.mem.startsWith(u8, t.text, "* ") or std.mem.startsWith(u8, t.text, "+ ")) return .{ .choice = try r.choice(l, under_row) };
-        if (std.mem.eql(u8, t.text, "-") or std.mem.startsWith(u8, t.text, "- ")) return .{ .gather = try r.gather(l, under_row) };
+        if (std.mem.eql(u8, t.text, "-") or std.mem.startsWith(u8, t.text, "- ")) return .{ .gather = try r.gather(l, under_row, depth) };
         if (t.text.len > 0 and t.text[0] == '{') {
             const close = text_mod.matching(t.text, 0) orelse {
                 try r.report(l, "`{{` is not closed", .{});
@@ -929,7 +940,7 @@ const Reader = struct {
                 if (rest.text.len == 0) return .{ .cond = .{ .cond = cond.*, .cond_span = braces, .body = try r.gated(under_row) } };
                 const inner: Line = .{ .indent = l.indent, .text = rest, .id = l.id };
                 const one = try r.arena.alloc(ast.Stmt, 1);
-                one[0] = try r.stmtFrom(inner, under_row);
+                one[0] = try r.onRow(inner, under_row, depth);
                 return .{ .cond = .{ .cond = cond.*, .cond_span = braces, .body = one, .on_row = true } };
             }
             if (close == t.text.len - 1 and std.mem.find(u8, t.text, "->") != null) return r.leaf(l, under_row, .{ .flow_if = try r.flowIf(l, t.cut(1, close), braces) });
@@ -1058,7 +1069,7 @@ const Reader = struct {
         return .{ .sticky = l.text.text[0] == '+', .cond = cond, .cond_span = cond_span, .text = text, .body = under_row.stmts };
     }
 
-    fn gather(r: *Reader, l: Line, under_row: Under) Fail!ast.Gather {
+    fn gather(r: *Reader, l: Line, under_row: Under, depth: usize) Fail!ast.Gather {
         var t = l.text.from(1).trim();
         var label: ?ast.Name = null;
         var label_span: ?source.Span = null;
@@ -1079,7 +1090,7 @@ const Reader = struct {
             return .{ .label = label, .label_span = label_span, .then = null };
         }
         const then = try r.arena.create(ast.Stmt);
-        then.* = try r.stmtFrom(.{ .indent = l.indent, .text = t, .id = l.id }, under_row);
+        then.* = try r.onRow(.{ .indent = l.indent, .text = t, .id = l.id }, under_row, depth);
         return .{ .label = label, .label_span = label_span, .then = then };
     }
 
@@ -1641,6 +1652,25 @@ test "each mark design B refuses is reported where it is written, naming the for
             std.debug.print("wanted {d}:{d}: {s}\n", .{ case.line, case.col, case.message });
             for (diags.list.items) |d| std.debug.print("  have {d}:{d}: {s}\n", .{ f.place(d.span).line, f.place(d.span).col, d.message });
             return error.TestMissingDiagnostic;
+        }
+    }
+}
+
+test "a row nests as deep as rows do, and one deeper is refused" {
+    const gpa = std.testing.allocator;
+    for ([_][]const u8{ "- ", "{a}" }) |mark| {
+        for ([_]usize{ max_depth, max_depth + 1, 20_000 }) |times| {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            var diags: source.Diagnostics = .{};
+            defer diags.deinit(gpa);
+            var story: std.ArrayList(u8) = .empty;
+            try story.appendSlice(arena.allocator(), "== a\n");
+            for (0..times) |_| try story.appendSlice(arena.allocator(), mark);
+            try story.appendSlice(arena.allocator(), "Go.\n");
+            _ = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river", story.items);
+            try expect.equal(@as(usize, if (times > max_depth) 1 else 0), diags.list.items.len);
+            if (times > max_depth) try std.testing.expectEqualStrings("the story nests deeper than 32", diags.list.items[0].message);
         }
     }
 }
