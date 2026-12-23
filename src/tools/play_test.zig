@@ -1224,7 +1224,7 @@ const Ringer = struct {
 
 test "all the game did before the story starts is told, though it owes an outcome before the last of it" {
     var h: Held = undefined;
-    try h.init(river.join(Ringer.Vocabulary),
+    try h.init(comptime river.join(Ringer.Vocabulary),
         \\facts:
         \\  hour:     int    (clock)
         \\  answered: bool   (game)
