@@ -466,9 +466,9 @@ the graph, reads it back and validates it, and writes the string table for its h
 the index and its own tree, so a cache keyed by both can keep a file's steps between builds; that cache is not built
 yet, and every build compiles every file. Facts declared without a scope are kept in riverrun's scope `default`.
 **Line ids:** `riverrun tag` writes an id, `^id`, at the end of every line that has none ("The program", below);
-a development build derives missing ones (`~` and a hash of the section, the part, the position, the speaker and
-the words). **The format's limits** (a name, with the names it is written within, of at most 256 bytes; so many
-facts, values, choices) are the compiler's to meet, and it reports one where the declaration or statement that
+a development build derives missing ones (`~` and a hash of the section with its module, the part, the position, the
+speaker and the words). **The format's limits** (a name, with the names it is written within, of at most 256 bytes; so
+many facts, values, choices) are the compiler's to meet, and it reports one where the declaration or statement that
 meets it is written, never as an error with no place.
 *Protects:* translations, recorded voices and model characters keyed on a line and surviving a typo fix.
 
