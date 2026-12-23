@@ -976,6 +976,11 @@ fn take(p: *Play, input: Input) GiveError!void {
             }
             p.waiting = null;
             p.settle() catch |e| return p.failed(e);
+            // a rule or a package asked while the player had choices: they are offered again as they now hold
+            if (p.waiting == null) p.session.offerAgain(flow) catch |e| switch (e) {
+                error.NoChoicePending => {},
+                else => return p.failed(e),
+            };
         },
         .set => |s| {
             try p.setting(s.target, s.effect, s.value);

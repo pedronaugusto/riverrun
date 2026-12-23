@@ -542,6 +542,39 @@ test "a query is answered with what the player set, else its type's first value,
     );
 }
 
+test "choices waiting when a rule asks the game an outcome are offered again once it is given, as they then hold" {
+    try expectPlayed(plain,
+        \\facts:
+        \\  met:  bool   (game)
+        \\  paid: bool
+        \\extern:
+        \\  pay() -> bool (action)
+        \\== a
+        \\* Go.
+        \\  -> end
+        \\* { paid } Thank them.
+        \\  -> end
+        \\== watch (rules)
+        \\= woke   when { met }
+        \\  [paid = pay()]
+    , &.{ ":set met = true", "true", "2" }, .ended,
+        \\== a
+        \\* 1 Go.
+        \\* 2 (closed) Thank them.
+        \\> :set met = true
+        \\! rule watch.woke
+        \\  [paid = pay()]
+        \\? pay() -> true or false
+        \\> true
+        \\[paid = true]
+        \\* 1 Go.
+        \\* 2 Thank them.
+        \\> 2
+        \\-> end
+        \\
+    );
+}
+
 test "what the player set a query to answer is what the story reads from then on, and is shown so" {
     var p = try played(plain, &.{.{ .path = "story.river", .text =
         \\extern:

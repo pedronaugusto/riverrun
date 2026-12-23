@@ -65,6 +65,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A row indented less than those above it under a choice, a line or a part, yet more than what it would belong to, is
   an error at every level; at a section's, it was read as the section's own.
 - An input a `Play` refuses while choices wait leaves them on offer as they were, whatever it was refused by.
+- Choices waiting in a `Play` when a rule or a package asks the game an outcome are offered again, as they then hold,
+  once it is given; the play stopped.
 
 ## [0.1.1] - 2026-12-20
 
