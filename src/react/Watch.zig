@@ -359,7 +359,8 @@ pub fn markAll(w: *Watch) void {
     w.unseen.setAll();
 }
 
-/// The conditions evaluated this step, in the order added, each with what it holds now. Valid until the next step.
+/// The conditions evaluated this step, in the order added (from the one the last step's budget stopped at, then round
+/// again), each with what it holds now. Valid until the next step.
 /// One that fails has evaluated nothing: what was marked stays so, and the next step meets it again.
 pub fn step(w: *Watch) Error![]const Evaluated {
     const evaluated = try w.evaluate();
