@@ -32,7 +32,7 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
     var i: usize = 0;
     while (i < text.len) {
         const c = text[i];
-        if (c == '\\' and i + 1 < text.len and escaped(text[i + 1])) {
+        if (width(text, i) == 2) {
             try lit.append(arena, text[i + 1]);
             i += 2;
             continue;
@@ -78,23 +78,16 @@ fn braced(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagn
         if (alternativesOf(std.mem.trim(u8, inner.text[0..colon], " "))) |kind| {
             var options: std.ArrayList(ast.Text) = .empty;
             var start = colon + 1;
-            var depth: usize = 0;
-            for (inner.text[colon + 1 ..], colon + 1..) |c, i| switch (c) {
-                '{' => depth += 1,
-                '}' => depth -|= 1,
-                '|' => if (depth == 0) {
-                    try options.append(arena, try parse(arena, gpa, diags, file, inner.cut(start, i).trim()));
-                    start = i + 1;
-                },
-                else => {},
-            };
+            while (barAfter(inner.text, start)) |i| : (start = i + 1) {
+                try options.append(arena, try parse(arena, gpa, diags, file, inner.cut(start, i).trim()));
+            }
             try options.append(arena, try parse(arena, gpa, diags, file, inner.from(start).trim()));
             return .{ .alternatives = .{ .kind = kind, .options = try options.toOwnedSlice(arena) } };
         }
         const cond = try expr.parse(arena, gpa, diags, file, inner.to(colon).trim());
         const rest = inner.from(colon + 1);
-        const bar = std.mem.findScalar(u8, rest.text, '|');
-        const a = if (bar) |b| rest.to(b) else rest;
+        const bar = barAfter(rest.text, 0);
+        const a = if (bar) |x| rest.to(x) else rest;
         const b = if (bar) |x| rest.from(x + 1) else rest.from(rest.text.len);
         return .{ .choose = .{
             .cond = cond.*,
@@ -116,7 +109,7 @@ const Selection = union(enum) {
 fn selectionAt(inner: []const u8) ?Selection {
     var depth: usize = 0;
     var i: usize = 0;
-    while (i < inner.len) : (i += 1) switch (inner[i]) {
+    while (i < inner.len) : (i += width(inner, i)) switch (inner[i]) {
         '{' => depth += 1,
         '}' => depth -|= 1,
         ':', '|' => if (depth == 0) return null,
@@ -132,19 +125,10 @@ fn selected(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Dia
     const operand = try expr.parse(arena, gpa, diags, file, inner.to(at).trim());
     var branches: std.ArrayList(ast.Branch) = .empty;
     var start = at + 2;
-    var depth: usize = 0;
-    var i = start;
-    while (i <= inner.text.len) : (i += 1) {
-        const end = i == inner.text.len;
-        if (!end) switch (inner.text[i]) {
-            '{' => depth += 1,
-            '}' => depth -|= 1,
-            else => {},
-        };
-        if (!end and !(inner.text[i] == '|' and depth == 0)) continue;
+    while (barAfter(inner.text, start)) |i| : (start = i + 1) {
         try branches.append(arena, try branch(arena, gpa, diags, file, inner.cut(start, i)));
-        start = i + 1;
     }
+    try branches.append(arena, try branch(arena, gpa, diags, file, inner.from(start)));
     return .{ .select = .{ .operand = operand.*, .branches = try branches.toOwnedSlice(arena) } };
 }
 
@@ -179,10 +163,7 @@ pub fn alternativesOf(word: []const u8) ?ast.Alternatives {
 fn tooDeep(text: []const u8) ?usize {
     var depth: usize = 0;
     var i: usize = 0;
-    while (i < text.len) : (i += 1) switch (text[i]) {
-        '\\' => if (i + 1 < text.len and escaped(text[i + 1])) {
-            i += 1;
-        },
+    while (i < text.len) : (i += width(text, i)) switch (text[i]) {
         '{' => {
             depth += 1;
             if (depth > max_nesting) return i;
@@ -193,14 +174,31 @@ fn tooDeep(text: []const u8) ?usize {
     return null;
 }
 
+// Where the next `|` from `from` on parts words from words: one outside braces, escapes aside.
+fn barAfter(text: []const u8, from: usize) ?usize {
+    var depth: usize = 0;
+    var i = from;
+    while (i < text.len) : (i += width(text, i)) switch (text[i]) {
+        '{' => depth += 1,
+        '}' => depth -|= 1,
+        '|' => if (depth == 0) return i,
+        else => {},
+    };
+    return null;
+}
+
+// How many bytes stand for the mark at `i`: two for one written with a `\` before it.
+fn width(text: []const u8, i: usize) usize {
+    return if (text[i] == '\\' and i + 1 < text.len and escaped(text[i + 1])) 2 else 1;
+}
+
 /// The index of the `}` that closes the `{` at `open`, braces nesting.
 pub fn matching(text: []const u8, open: usize) ?usize {
     aegis.assert.invariant(text[open] == '{', "`open` is a `{`");
     var depth: usize = 0;
     var i = open;
-    while (i < text.len) : (i += 1) {
+    while (i < text.len) : (i += width(text, i)) {
         switch (text[i]) {
-            '\\' => i += 1,
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
@@ -261,6 +259,26 @@ test "alternatives hold their options, braces nesting inside them" {
     try expect.equal(@as(usize, 3), alt.options.len);
     try std.testing.expectEqualStrings("hums", alt.options[1][0].kind.literal);
     try std.testing.expectEqualStrings("hour", alt.options[2][1].kind.value.kind.name);
+}
+
+test "words part at the `|` outside braces, and a mark written with a backslash opens none" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const chosen = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{met: {seq: a | b} | c}", .at = 0 }))[0].kind.choose;
+    try expect.equal(@as(usize, 2), chosen.then[0].kind.alternatives.options.len);
+    try std.testing.expectEqualStrings("c", chosen.otherwise[0].kind.literal);
+    const counted = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{met: {n as one: a | other: b} | \\{ c}", .at = 0 }))[0].kind.choose;
+    try expect.equal(@as(usize, 2), counted.then[0].kind.select.branches.len);
+    try std.testing.expectEqualStrings("{ c", counted.otherwise[0].kind.literal);
+    const options = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{seq: \\{ a | b}", .at = 0 }))[0].kind.alternatives.options;
+    try expect.equal(@as(usize, 2), options.len);
+    try std.testing.expectEqualStrings("{ a", options[0][0].kind.literal);
+    const branches = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{n as one: \\{ a | other: b}", .at = 0 }))[0].kind.select.branches;
+    try expect.equal(@as(usize, 2), branches.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
 }
 
 test "a selection labels its branches by category" {

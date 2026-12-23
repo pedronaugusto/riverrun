@@ -60,6 +60,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   deep) leaves the flow where it was, with nothing counted and no return kept, so going on tells each step once.
 - Alternatives move on only when their words are said: one inside a branch that was not chosen, in a choice passed
   over with none open, or in a line whose words or effects failed stays where it is.
+- Words chosen by a condition hold alternatives and selections, as the grammar says: every form parts its words at a
+  `|` outside braces, and a `\{` or `\}` written for itself opens and closes none.
 
 ## [0.1.1] - 2026-12-20
 

@@ -26,7 +26,7 @@ them is, and which depends on the word:
 - `{once: a | b | c}` says each in turn, then nothing.
 - `{shuffle: a | b | c}` says them in an order drawn afresh each time round, each once before any again.
 
-One moves on only when it is said: inside words a condition did not choose (below), it stays where it is.
+One moves on only when it is said: inside words a condition did not choose, it stays where it is.
 
 The story remembers where each one is, so a story saved and loaded goes on where it was. A shuffle's order comes from
 a seed the story keeps, so a play, and a replay, of the same inputs says the same.
