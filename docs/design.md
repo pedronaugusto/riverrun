@@ -888,16 +888,19 @@ What happens when facts change, rather than when a flow is told, is the `react` 
   changes when, never what.
 - **`Rules` fires a story's rules sections over a `Watch`.** What each rule last held is kept in the reserved scope
   (`rule.<section>.<rule>`), so a restored save fires nothing twice; a rule true when the story first starts fires
-  at the first step. A step is one round and returns the rules that fired with their effects, emitted; the host
-  applies them and steps again, and `settle` does the rounds for a host that applies at once, bounded by a named
-  error, `NoFixedPoint`, after 64.
+  at the first step. A step is one round and returns the rules that fired with their effects, emitted. One that fails
+  (a query the game could not answer, a sum past an int) has fired nothing and kept nothing, and the next fires what
+  it would have. The host applies them and steps again, and `settle` does the rounds for a host that applies at
+  once, bounded by a named error, `NoFixedPoint`, after 64.
+- **A step in two halves** is for a client of a `Watch` with work of its own that may fail: `evaluate`, then `finish`
+  once that work is done, or `again` to give the step up with nothing lost.
 - **A package's own conditions** (cairn's quests) are added to a `Watch` for the thing each is evaluated for, with
   its roles and the facts its builtins read, and given the package's meaning on top: one evaluator for every
   reaction.
 
 ```
 Watch.init(gpa, story, store, host, owners, options) · add(terms, user, for) → cond · remove(cond)
-bump(family, keyed) · step() → evaluated · holds(cond) · markAll()
+bump(family, keyed) · step() → evaluated · evaluate() → evaluated · finish() · again() · holds(cond) · markAll()
 Rules.init(gpa, story, store, host, owners, options) · step() → fired · settle(user, apply) → rounds
 start() · migrate() → fired
 ```

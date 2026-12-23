@@ -19,6 +19,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - `facts.Ahead`, a store over another that shows what effects not yet applied will leave, and `run.eval.effects`,
   which works out a run of effects over it: what a package that emits effects of its own uses.
+- `Watch.evaluate`, `finish` and `again`: a step in two halves, for a client whose own work on what was evaluated may
+  fail.
 
 ### Fixed
 
@@ -46,6 +48,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A `Watch` with a budget goes on at the condition the last step stopped at, so each marked condition is evaluated in
   its turn however many keep changing; and a moment is over once every condition that reads it has seen it, whatever
   else is marked.
+- A `Watch.step` or `Rules.step` that fails loses nothing: every condition it had marked stays marked, no rule is
+  recorded as fired, moments are held, and the next step does what it would have.
 
 ## [0.1.1] - 2026-12-20
 

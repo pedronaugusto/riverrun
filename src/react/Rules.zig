@@ -93,14 +93,21 @@ pub fn deinit(r: *Rules) void {
 }
 
 /// One round: what changed is evaluated, and each rules section touched fires the first of its rules that just
-/// became true. Empty when nothing fired.
+/// became true. Empty when nothing fired. A round that fails has fired nothing and kept nothing: once what it met is
+/// put right, the next fires what it would have.
 pub fn step(r: *Rules) Error![]const Fired {
     r.fired.clearRetainingCapacity();
     r.watch.met = null;
-    const evaluated = try r.watch.step();
+    const evaluated = try r.watch.evaluate();
+    errdefer {
+        r.watch.again();
+        r.fired.clearRetainingCapacity();
+    }
     const s = r.watch.story;
+    // what the rules hold and how often each fired, kept back until nothing can fail
+    var kept: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
     // the round's effects are applied one after another, so each is worked out over what those before it leave
-    var ahead: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
+    var ahead: facts.Ahead = .init(kept.store(), r.watch.arena.allocator());
     r.touched.unsetAll();
     for (evaluated) |e| r.touched.set(r.sectionOf(e.user));
     var holds: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
@@ -114,16 +121,18 @@ pub fn step(r: *Rules) Error![]const Fired {
         for (sec.first..sec.first + sec.len) |ri| {
             const rule = r.rules[ri];
             const c = s.candidate(rule.candidate);
-            const was = r.watch.store.get(c.seen).int != 0;
+            const was = kept.store().get(c.seen).int != 0;
             // a rule not evaluated this round holds what it held
             const now = if (evaluated_now.isSet(ri)) holds.isSet(ri) else was;
             if (now == was) continue;
-            try r.watch.store.set(c.seen, .{ .int = @intFromBool(now) });
+            try kept.store().set(c.seen, .{ .int = @intFromBool(now) });
             if (!now or fired_here) continue;
             fired_here = true;
             try r.fire(rule, c, &ahead);
         }
     }
+    try kept.commit();
+    try r.watch.finish();
     return r.fired.items;
 }
 
@@ -182,9 +191,10 @@ fn sectionOf(r: *const Rules, rule: u32) usize {
     unreachable; // unreachable: every rule was listed under its section
 }
 
+// Fires `rule`: its visit counted in what the rules keep, the store `ahead` is over, and its effects taken by `ahead`.
 fn fire(r: *Rules, rule: Rule, c: story.Candidate, ahead: *facts.Ahead) Error!void {
     const s = r.watch.story;
-    try r.watch.store.set(c.visits, .{ .int = r.watch.store.get(c.visits).int +| 1 });
+    try ahead.under.set(c.visits, .{ .int = ahead.under.get(c.visits).int +| 1 });
     const n = s.node(c.entry);
     const written: story.Range = switch (n.step) {
         .effects => |e| e.effects,

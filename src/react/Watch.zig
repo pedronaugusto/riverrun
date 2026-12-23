@@ -37,7 +37,8 @@
 //! conditions are added; a step with a budget evaluates that many and leaves
 //! the rest marked, first in line next step, so each marked condition is
 //! evaluated in its turn however many keep changing, and a budget changes
-//! when, never what.
+//! when, never what. A step that fails evaluates nothing: every condition it
+//! had marked stays marked.
 
 const std = @import("std");
 const aegis = @import("aegis");
@@ -359,12 +360,23 @@ pub fn markAll(w: *Watch) void {
 }
 
 /// The conditions evaluated this step, in the order added, each with what it holds now. Valid until the next step.
+/// One that fails has evaluated nothing: what was marked stays so, and the next step meets it again.
 pub fn step(w: *Watch) Error![]const Evaluated {
+    const evaluated = try w.evaluate();
+    errdefer w.again();
+    try w.finish();
+    return evaluated;
+}
+
+/// The first half of a step, for a client whose own work on what was evaluated may fail: what `step` returns, with
+/// the moments still held. The client ends the step with `finish`, or gives it up with `again`.
+pub fn evaluate(w: *Watch) Error![]const Evaluated {
     _ = w.arena.reset(.retain_capacity);
     w.met = null;
+    w.evaluated.clearRetainingCapacity();
     if (w.added_since) try w.refreshInterest();
     try w.markChanged();
-    w.evaluated.clearRetainingCapacity();
+    errdefer w.again();
     var budget = w.options.budget orelse std.math.maxInt(u32);
     var stopped: ?usize = null;
     // from the condition the last step's budget stopped at, then round from the first added
@@ -373,27 +385,43 @@ pub fn step(w: *Watch) Error![]const Evaluated {
         while (it.next()) |i| {
             if ((i >= w.from) != rest) continue;
             const c = &w.conds.items[i];
-            if (c.live and budget == 0) {
-                stopped = i;
-                break :walk;
+            if (c.live) {
+                if (budget == 0) {
+                    stopped = i;
+                    break :walk;
+                }
+                budget -= 1;
+                const cx = w.contextOf(c);
+                const now = try run.eval.condition(cx, c.terms);
+                for (c.thresholds.items) |t| try w.arm(cx, t);
+                try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
             }
             w.marked.unset(i);
             w.unseen.unset(i);
-            if (!c.live) continue;
-            budget -= 1;
-            const cx = w.contextOf(c);
-            const now = try run.eval.condition(cx, c.terms);
-            try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
-            for (c.thresholds.items) |t| try w.arm(cx, t);
         }
     }
     w.from = stopped orelse 0;
-    // a moment is over once every condition that reads it has seen it
-    if (w.unseen.count() == 0) for (w.moments) |m| {
+    return w.evaluated.items;
+}
+
+/// Ends the step `evaluate` began: a moment is over once every condition that reads it has seen it.
+pub fn finish(w: *Watch) Error!void {
+    if (w.unseen.count() > 0) return;
+    for (w.moments) |m| {
         const start = w.story.fact(m).start();
         if (!w.store.get(m).eql(start)) try w.store.set(m, start);
-    };
-    return w.evaluated.items;
+    }
+}
+
+/// Gives up the step `evaluate` began: what it evaluated is marked again, first in line at the next.
+pub fn again(w: *Watch) void {
+    if (w.evaluated.items.len == 0) return;
+    for (w.evaluated.items) |e| {
+        w.marked.set(e.cond.raw());
+        w.unseen.set(e.cond.raw());
+    }
+    w.from = w.evaluated.items[0].cond.raw();
+    w.evaluated.clearRetainingCapacity();
 }
 
 /// The context conditions are evaluated in: no flow, and the scopes' owners.
@@ -424,6 +452,7 @@ fn contextOf(w: *Watch, c: *const Cond) run.eval.Context {
 fn markChanged(w: *Watch) Error!void {
     const changes = w.store.changes();
     const before = w.watcher.seen;
+    errdefer w.watcher.seen = before;
     if (changes.marksSince(before)) |logged| {
         var marks = logged;
         while (marks.next()) |m| try w.changedOne(m.fact, m.key, before);

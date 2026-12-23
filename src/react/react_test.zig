@@ -538,3 +538,52 @@ test "with a budget every marked condition is evaluated in its turn, and a momen
     }
     try expect.equalSlices(u32, &.{ 0, 1, 2, 0, 1, 2 }, &order);
 }
+
+/// Fails the first time it is asked, then answers true.
+const Shaky = struct {
+    asked: usize = 0,
+
+    fn ready(s: *Shaky, _: run.Context) error{NotYet}!bool {
+        s.asked += 1;
+        return if (s.asked == 1) error.NotYet else true;
+    }
+};
+
+test "a round that fails loses nothing: the next fires every rule it would have" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const go = try b.fact(.{ .name = "go", .scope = world, .kind = .boolean, .role = .game });
+    const bell = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const big = try b.fact(.{ .name = "big", .scope = world, .kind = .int });
+    const n = try b.fact(.{ .name = "n", .scope = world, .kind = .int });
+    const ready = try b.externFn("ready", &.{}, .{ .kind = .boolean }, false);
+    const one = try b.expr(&.{.of(.int, try b.int(1))});
+    try rulesSection(&b, "rung", &.{.{ .name = "r", .when = &.{.of(.happened, bell.raw())}, .effect = .{ .change = .{ .fact = n, .by = one } } }});
+    // a condition that fails once, and an effect that fails while `big` holds the most an int does
+    try rulesSection(&b, "asks", &.{.{ .name = "r", .when = &.{ .of(.fact, go.raw()), .of(.query, ready.raw()), .of(.@"and", 0) }, .effect = .{ .change = .{ .fact = n, .by = one } } }});
+    try rulesSection(&b, "grows", &.{.{ .name = "r", .when = &.{.of(.fact, go.raw())}, .effect = .{ .set = .{ .fact = n, .value = try b.expr(&.{ .of(.fact, big.raw()), .of(.int, try b.int(1)), .of(.add, 0) }) } } }});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var shaky: Shaky = .{ .asked = 1 };
+    f.host = try .bind(gpa, &f.story, &shaky, .{ .ready = Shaky.ready }, null);
+    var r = try f.rules(.{});
+    defer r.deinit();
+    _ = try r.step();
+    shaky.asked = 0;
+    try f.memory.set(go, .{ .boolean = true });
+    try f.memory.set(bell, .{ .boolean = true });
+    try f.memory.set(big, .{ .int = std.math.maxInt(i64) });
+    try expect.failure(error.QueryFailed, r.step());
+    try expect.failure(error.Overflow, r.step());
+    // nothing was kept of either: no rule has fired, and the moment is held still
+    for (f.story.section(f.story.sectionNamed("rung").?).candidates.start..f.story.len(.candidates)) |i| {
+        try expect.equal(@as(i64, 0), f.memory.get(f.story.candidate(@intCast(i)).visits).int); // safe: a few
+    }
+    try std.testing.expect(f.memory.get(bell).boolean);
+    try f.memory.set(big, .{ .int = 0 });
+    try expect.equal(@as(usize, 3), (try r.step()).len);
+    try std.testing.expect(!f.memory.get(bell).boolean);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
+}
