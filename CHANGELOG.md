@@ -19,6 +19,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   all three.
 - A pool that gives more than eight candidates at once is refused where it is written, by `Builder.section` and by a
   story's reader, with `PickTooLarge`; `run.Error` no longer has it. The bound is `story.max_pick`.
+- `Session.speaker` takes an arena, where a name with a mark a template escapes is written, and may run out of memory.
 
 ### Added
 
@@ -100,6 +101,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A story or a string table is checked in time as its size: records may share a range of at most 64 terms, or a
   template of 64 bytes, a candidate is one section's, and a story carries at most 256 blocks (`TooManyBlocks`).
 - A translation whose slot has more than 32 branches is refused when the table is read.
+- A speaker's name and a tag's words come back as they were written, `Ada | Otto`, with no backslashes: `Session.speaker`
+  gives the one, `Strings.words` the other. A string table whose words for a speaker name a slot does not serve the
+  story.
 
 ## [0.1.1] - 2026-12-20
 

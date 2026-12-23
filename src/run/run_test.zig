@@ -74,7 +74,7 @@ test "kitchen_1985 is told step by step: lines, choices open and closed, a gathe
     try s.start(flow, t.section("kitchen_1985"));
     try t.expectLine(0, "The last bus north leaves at 22:40. You came.");
     const go = (try s.next(flow)).line;
-    try std.testing.expectEqualStrings("Dad", s.speaker(go.speaker.?).?);
+    try std.testing.expectEqualStrings("Dad", (try s.speaker(t.arena.allocator(), go.speaker.?)).?);
 
     var offered = (try s.next(flow)).choices;
     try expect.equal(@as(usize, 3), offered.len);

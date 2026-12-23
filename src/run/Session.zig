@@ -299,9 +299,10 @@ pub fn context(s: *const Session, id: FlowId) host_.Context {
     return .{ .flow = id.raw(), .owners = &s.owners };
 }
 
-/// How a speaker is shown, as the string table words it.
-pub fn speaker(s: *const Session, cast: story_.CastId) ?[]const u8 {
-    return s.words.template(s.story.castMember(cast).display);
+/// How a speaker is shown, as the string table words it: the table's own bytes, or in `arena` where they are escaped
+/// there.
+pub fn speaker(s: *const Session, arena: std.mem.Allocator, cast: story_.CastId) error{OutOfMemory}!?[]const u8 {
+    return s.words.words(arena, s.story.castMember(cast).display);
 }
 
 /// The flow `id`, for tools that inspect a session.

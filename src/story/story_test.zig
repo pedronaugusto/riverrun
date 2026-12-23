@@ -72,6 +72,13 @@ test "the string table serves the story, and a translation is swapped in by id" 
     const dropped = try strings.write(gpa, lines.items[1..], "pt-PT", story.hash());
     defer gpa.free(dropped);
     try expect.failure(error.MissingLine, strings.check(&story, &(try strings.Strings.init(dropped, .{}))));
+    // nor does one whose words for a speaker name a slot: nothing would fill it
+    for (lines.items) |*l| {
+        if (std.mem.eql(u8, l.id_text, "cast.dad.who")) l.template = "{0}";
+    }
+    const slotted = try strings.write(gpa, lines.items, "pt-PT", story.hash());
+    defer gpa.free(slotted);
+    try expect.failure(error.SlotOutOfRange, strings.check(&story, &(try strings.Strings.init(slotted, .{}))));
 }
 
 test "the story's facts make a store" {

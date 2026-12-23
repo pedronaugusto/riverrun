@@ -379,7 +379,7 @@ branches (the condition holds, it does not); alternatives have their arity. A ba
 A string table **serves** a graph when every text's line id, every cast member's
 display and relation, and every tag value's line are in it, and every template uses its text's slots as the
 graph declares them: a value slot without branches, any other with exactly its
-arity. A translation may move slots, leave one out, or use one twice.
+arity. A cast member's and a tag value's use none: `Strings.words` reads them, their escapes taken off. A translation may move slots, leave one out, or use one twice.
 
 ## Snapshots: `RRFACTS`
 

@@ -53,7 +53,7 @@ test "a kitchen: lines, choices open and closed, a gather, a jump and the end" {
     try t.effects();
     try t.line("Gone.");
     try t.end();
-    try std.testing.expectEqualStrings("Dad", t.session.speaker(.fromRaw(0)).?);
+    try std.testing.expectEqualStrings("Dad", (try t.session.speaker(t.arena.allocator(), .fromRaw(0))).?);
 }
 
 test "a label under a choice, a condition or another gather on a gather's row is gone to as any other" {
@@ -330,7 +330,7 @@ test "two modules may each have a speaker of one name, each with its own words" 
     }) |want| {
         const step = try t.session.next(.fromRaw(0));
         try std.testing.expectEqualStrings(want[1], step.line.text);
-        try std.testing.expectEqualStrings(want[0], t.session.speaker(step.line.speaker.?).?);
+        try std.testing.expectEqualStrings(want[0], (try t.session.speaker(t.arena.allocator(), step.line.speaker.?)).?);
     }
     try t.end();
     // the words a translator is given, each under its own module's name
@@ -725,6 +725,25 @@ test "honor is bounded: it stops at its ends however much it changes" {
 }
 
 const quest_schema: check.Schema = .{ .keys = &.{.{ .name = "title", .on = .{ .section = true }, .value = .text, .count = .one }} };
+
+test "a speaker's name and a tag's words are read as they are written, whatever a line's words would mark" {
+    const t = try Told.init(gpa, &.{
+        \\cast:
+        \\  duo  "Ada | Otto"
+        \\== a
+        \\  [title "Pelts | skins"]
+        \\DUO: Come in.
+        \\-> end
+    }, .{ .schema = &quest_schema }, &.{}, testing.NoHost{});
+    defer t.deinit();
+    const a = t.arena.allocator();
+    try t.session.start(.fromRaw(0), t.section("a"));
+    const said = (try t.session.next(.fromRaw(0))).line;
+    try std.testing.expectEqualStrings("Ada | Otto", (try t.session.speaker(a, said.speaker.?)).?);
+    const title = t.story.tagNamed(t.story.section(t.section("a")).tags, "title").?;
+    const line = t.story.tagValue(title.values.start).line.?;
+    try std.testing.expectEqualStrings("Pelts | skins", (try t.words.words(a, line)).?);
+}
 
 test "translation: a title in the string table, a plural that falls back to other, a cast member's gender" {
     const t = try Told.init(gpa, &.{

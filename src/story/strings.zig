@@ -106,6 +106,17 @@ pub const Strings = struct {
         return str(s.t.raw(.bytes), s.t.get(.entries, i).template);
     }
 
+    /// The words of a line with no slots, a speaker's name or a tag's words, as a player reads them: its template
+    /// where nothing in it is escaped, else written in `arena`.
+    pub fn words(s: *const Strings, arena: std.mem.Allocator, id: model.LineId) error{OutOfMemory}!?[]const u8 {
+        const t = s.template(id) orelse return null;
+        if (std.mem.findAny(u8, t, "\\{") == null) return t;
+        var out: std.Io.Writer.Allocating = .init(arena);
+        errdefer out.deinit();
+        templates.render(t, Unfilled{}, &out.writer) catch return error.OutOfMemory;
+        return try out.toOwnedSlice();
+    }
+
     pub fn idText(s: *const Strings, id: model.LineId) ?[]const u8 {
         const i = s.find(id) orelse return null;
         return str(s.t.raw(.bytes), s.t.get(.entries, i).id_text);
@@ -119,6 +130,19 @@ pub const Strings = struct {
     }
 };
 
+// Words with no slots: one a table gives them, which `check` refuses, is written as nothing.
+const Unfilled = struct {
+    pub fn value(_: Unfilled, _: u8, _: *std.Io.Writer) std.Io.Writer.Error!void {}
+
+    pub fn branch(_: Unfilled, _: u8) ?u8 {
+        return null;
+    }
+
+    pub fn category(_: Unfilled, _: u8) []const u8 {
+        return "other";
+    }
+};
+
 fn str(text: []const u8, s: format.Str) []const u8 {
     return text[s.offset..][0..s.len];
 }
@@ -127,7 +151,7 @@ pub const CheckError = error{ MissingLine, TooManySlots } || templates.Error;
 
 /// Whether `strings` serves `story`: every text's, every speaker's and every
 /// tag value's line present, and every template using its text's slots as
-/// the graph does (a tag value's using none).
+/// the graph does (a speaker's and a tag value's using none).
 pub fn check(story: *const Story, strings: *const Strings) CheckError!void {
     for (0..story.len(.texts)) |i| {
         const t = story.text(.fromRaw(@intCast(i))); // safe: below a u32 count
@@ -142,8 +166,10 @@ pub fn check(story: *const Story, strings: *const Strings) CheckError!void {
     }
     for (0..story.len(.cast)) |i| {
         const c = story.castMember(.fromRaw(@intCast(i))); // safe: validated below none16
-        if (strings.find(c.display) == null) return error.MissingLine;
-        if (c.relation) |r| if (strings.find(r) == null) return error.MissingLine;
+        for ([_]?model.LineId{ c.display, c.relation }) |line| {
+            const words = strings.template(line orelse continue) orelse return error.MissingLine;
+            try templates.validate(words, &.{});
+        }
     }
     for (0..story.len(.tag_values)) |i| {
         const line = story.tagValue(@intCast(i)).line orelse continue; // safe: below a u32 count

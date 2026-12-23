@@ -137,7 +137,7 @@ test "the proof compiles, and 1969, the kitchen of 1985 and the fork are told as
     try p.said("Dad has been ill since the spring. He doesn't look up.");
     const go = try p.line();
     try std.testing.expectEqualStrings("Go.", go.text);
-    try std.testing.expectEqualStrings("Dad", p.session.speaker(go.speaker.?).?);
+    try std.testing.expectEqualStrings("Dad", (try p.session.speaker(p.arena.allocator(), go.speaker.?)).?);
     try p.offered(&.{ "Who'll run the shop?", "You're not well.", "You could still play, Dad.", "[You gave yours up.]", "Pick up the case." });
     try p.session.choose(flow, 2);
     try p.said("Who'd listen?");
