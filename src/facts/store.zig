@@ -24,6 +24,8 @@ pub const SetError = error{
     /// A `one of` or an item past the fact's items.
     ItemOutOfRange,
     TextTooLong,
+    /// A text that is not UTF-8.
+    NotUtf8,
     /// An int changed past what it holds.
     Overflow,
     /// A fact kept per thing written without its key, or one fact written with a key.

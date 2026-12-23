@@ -53,7 +53,7 @@ pub const Kind = enum(u8) {
     one_of = 2,
     /// Any of the declared items.
     set_of = 3,
-    /// Text typed in by the player.
+    /// Text typed in by the player, UTF-8.
     text = 4,
     /// One of the host's things (a person, an item kind, a place): its handle, opaque to riverrun.
     ref = 5,

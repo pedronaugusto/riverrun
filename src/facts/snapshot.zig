@@ -363,6 +363,7 @@ fn matched(arena: std.mem.Allocator, d: schema_.Decl, name: []const u8, saved: S
         .int => |x| return .{ .int = x },
         .text => |x| {
             if (x.len > value.max_text) return error.TextTooLong;
+            if (!std.unicode.utf8ValidateSlice(x)) return error.NotUtf8;
             return .{ .text = x };
         },
         // a value the story no longer lists is lost, and the fact holds its first value, as it starts
@@ -677,4 +678,14 @@ test "a saved int past the bounds a patch declares is held at the nearer end, an
     const report = try read(&patched, arena.allocator(), world, 2, out.written());
     try expect.equal(@as(i64, 100), patched.get(.fromRaw(0)).int);
     try std.testing.expectEqualStrings("honor", report.clamped[0]);
+}
+
+test "a saved text that is not UTF-8 is refused, whatever form it was read from" {
+    const gpa = std.testing.allocator;
+    var m = try filled(gpa);
+    defer m.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    try expect.failure(error.NotUtf8, restoreSaved(&m, arena.allocator(), testing.player_scope, true, &.{.{ .name = "name", .value = .{ .text = "Zo\xeb" } }}, &.{}, .none));
+    try std.testing.expectEqualStrings("Iris", m.get(testing.name).text);
 }

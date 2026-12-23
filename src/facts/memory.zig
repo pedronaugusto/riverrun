@@ -162,7 +162,10 @@ pub fn check(d: schema_.Decl, v: Value) SetError!void {
         .set_of => |x| if (x.findLastSet()) |last| {
             if (last >= d.items.len) return error.ItemOutOfRange;
         },
-        .text => |x| if (x.len > value.max_text) return error.TextTooLong,
+        .text => |x| {
+            if (x.len > value.max_text) return error.TextTooLong;
+            if (!std.unicode.utf8ValidateSlice(x)) return error.NotUtf8;
+        },
         .int => |x| if (d.bounds) |b| if (!b.holds(x)) return error.OutOfBounds,
         .boolean, .ref => {},
     }
@@ -191,6 +194,16 @@ test "a store holds its facts' kinds and marks what changed" {
     try std.testing.expectEqualStrings("Iris June", s.get(testing.name).text);
     var long: [value.max_text + 1]u8 = @splat('a');
     try expect.failure(error.TextTooLong, s.set(testing.name, .{ .text = &long }));
+}
+
+test "a text fact holds UTF-8 alone, so what is saved is read back" {
+    const gpa = std.testing.allocator;
+    var m: Memory = try .init(gpa, testing.schema);
+    defer m.deinit();
+    const s = m.store();
+    try s.set(testing.name, .{ .text = "Zoë" });
+    try expect.failure(error.NotUtf8, s.set(testing.name, .{ .text = "Zo\xeb" }));
+    try std.testing.expectEqualStrings("Zoë", s.get(testing.name).text);
 }
 
 test "effects are applied by the host, and an action is handed back" {

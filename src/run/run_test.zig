@@ -666,6 +666,34 @@ test "a query is told which flow asked and whose facts it is about" {
     try expect.equal(@as(u64, 77), lives.owner);
 }
 
+/// Answers `name` with what it holds.
+const Named = struct {
+    name: []const u8,
+
+    const impls = .{ .name = answer };
+
+    fn answer(n: *Named, _: run_host.Context) []const u8 {
+        return n.name;
+    }
+};
+
+test "a query's text is UTF-8, as every text a story keeps or says is" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const name = try b.externFn("name", &.{}, .{ .kind = .text }, false);
+    const hall = try testing.scene(&b, "hall");
+    const text = try b.text(try b.line("hall.who", "It is {0}."), &.{.{ .kind = .value, .expr = try b.expr(&.{.of(.query, name.raw())}) }});
+    b.enter(hall, try b.node(.{ .step = .{ .line = .{ .text = text } } }));
+    var named: Named = .{ .name = "Zoë" };
+    const t = try Told.init(gpa, try testing.finish(&b, gpa), &named, Named.impls);
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("hall"));
+    try t.expectLine(0, "It is Zoë.");
+    named.name = "Zo\xeb";
+    try t.session.start(.fromRaw(0), t.section("hall"));
+    try expect.failure(error.QueryWrongKind, t.session.next(.fromRaw(0)));
+}
+
 test "the things a story names are resolved to the host's handles once, at load" {
     var host: run_host.Host = .none;
     defer host.deinit();

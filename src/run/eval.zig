@@ -19,7 +19,7 @@ const Range = story.Range;
 pub const Error = error{
     OutOfMemory,
     QueryFailed,
-    /// A query answered with a value not of the kind the story declared.
+    /// A query answered with a value not of the kind the story declared, or a text past `max_text` or not UTF-8.
     QueryWrongKind,
     /// A builtin of a registered kind, evaluated where no package answers it.
     NoBuiltins,
@@ -267,7 +267,7 @@ fn query(cx: Context, t: Term, stack: *[story.max_stack]Value, n: *usize) Error!
         };
         if (!fits) return error.QueryWrongKind;
     }
-    if (answer == .text and answer.text.len > facts.max_text) return error.QueryWrongKind;
+    if (answer == .text and (answer.text.len > facts.max_text or !std.unicode.utf8ValidateSlice(answer.text))) return error.QueryWrongKind;
     n.* -= x.params.len;
     push(stack, n, answer);
 }

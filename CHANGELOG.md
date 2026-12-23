@@ -9,6 +9,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A speaker a module declares has its words in the string table under its qualified name, `cast:harbour.ada` and
   `cast:harbour.ada:who`, as its name in the graph is; the root module's keep `cast:ada`. Two modules may each declare
   a speaker of one name. A translation of a story with modules moves those ids.
+- `facts.SetError` has `NotUtf8`: a text fact holds UTF-8 alone, so a scope that is saved can always be restored. A
+  query that answers with a text that is not UTF-8 stops the story with `QueryWrongKind`, as one past `max_text` does.
 
 ### Fixed
 
