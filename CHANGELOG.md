@@ -20,6 +20,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Added
 
+- The JSON form of a story lists its rules, its version, its facts' keys, bounds and kinds of thing, its queries'
+  stamps, and each candidate's weight, visits and state.
 - `facts.Ahead`, a store over another that shows what effects not yet applied will leave, and `run.eval.effects`,
   which works out a run of effects over it: what a package that emits effects of its own uses.
 - `Watch.evaluate`, `finish` and `again`: a step in two halves, for a client whose own work on what was evaluated may
@@ -84,6 +86,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   section's; `compile.run` returns `PassFailed` for it.
 - An error in the argument of a query a row begins with is said once.
 - `Memory.setKey` refuses a key past the items a fact is kept per, with `ItemOutOfRange`, so what it holds can be saved.
+- The JSON form of a story names the fact a condition reads per thing, watches or counts on, what a builtin's call
+  names, and the key an item is added to or taken from a set for.
 - A set gains and loses an item written with digits, `[lived += 1969]`, as it is asked for one.
 
 ## [0.1.1] - 2026-12-20

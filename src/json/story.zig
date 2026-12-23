@@ -2,7 +2,8 @@
 //! the graph without the binary reader, as `riverrun tag`'s property compares
 //! a story before and after its ids are written.
 //! Ids are kept as numbers, names beside them; conditions and values are
-//! written as their postfix terms in words: `carried 'play has`.
+//! written as their postfix terms in words: `carried 'play has`, a term that
+//! reads a fact in its own way naming the fact, `@person:ruth keyed:opinion`.
 
 const std = @import("std");
 const strand = @import("strand");
@@ -25,6 +26,8 @@ const EffectDump = struct {
     kind: format.EffectKind,
     fact: ?[]const u8 = null,
     item: ?[]const u8 = null,
+    /// Of an `add` or a `remove` on a fact kept per thing; a `set`'s and a `change`'s key is the first of their value.
+    key: ?[]const u8 = null,
     value: ?[]const u8 = null,
     action: ?[]const u8 = null,
     args: ?[]const u8 = null,
@@ -56,7 +59,18 @@ const NodeDump = struct {
     tags: ?[]const TagDump = null,
 };
 
-const CandidateDump = struct { name: []const u8, when: ?[]const u8 = null, specificity: u16, entry: u32, tags: ?[]const TagDump = null };
+/// A pool's candidate, or a rule.
+const CandidateDump = struct {
+    name: []const u8,
+    when: ?[]const u8 = null,
+    specificity: u16,
+    weight: ?u16 = null,
+    migrate: ?u16 = null,
+    entry: u32,
+    visits: []const u8,
+    seen: []const u8,
+    tags: ?[]const TagDump = null,
+};
 
 const SectionDump = struct {
     name: []const u8,
@@ -70,15 +84,28 @@ const SectionDump = struct {
     candidates: ?[]const CandidateDump = null,
 };
 
-const FactDump = struct { name: []const u8, scope: []const u8, kind: facts.Kind, role: facts.Role, items: ?[]const []const u8 = null };
+const FactDump = struct {
+    name: []const u8,
+    scope: []const u8,
+    kind: facts.Kind,
+    role: facts.Role,
+    items: ?[]const []const u8 = null,
+    /// The kind of thing a ref holds.
+    ref: ?[]const u8 = null,
+    /// What a fact kept per thing is kept per, as a parameter is written.
+    key: ?[]const u8 = null,
+    min: ?i64 = null,
+    max: ?i64 = null,
+};
 
 const CastDump = struct { name: ?[]const u8 = null, display: []const u8, relation: ?[]const u8 = null, extra: bool, tags: ?[]const TagDump = null };
 
-const ExternDump = struct { name: []const u8, params: []const []const u8, returns: ?[]const u8 = null, action: bool };
+const ExternDump = struct { name: []const u8, params: []const []const u8, returns: ?[]const u8 = null, action: bool, reads: ?[]const u8 = null, reads_keys: ?u32 = null };
 
 const Dump = struct {
     format: []const u8,
     hash: []const u8,
+    version: u16,
     scopes: []const []const u8,
     facts: []const FactDump,
     cast: []const CastDump,
@@ -87,11 +114,12 @@ const Dump = struct {
     nodes: []const NodeDump,
 };
 
-/// Writes the whole graph; `arena` holds what is built to write it.
+/// Writes the whole graph, the packages' blocks aside; `arena` holds what is built to write it.
 pub fn write(story: *const Story, arena: Allocator, w: *std.Io.Writer) !void {
     const d: Dump = .{
         .format = "riverrun 1.0",
         .hash = try hex(arena, story.hash()),
+        .version = story.version(),
         .scopes = try scopes(story, arena),
         .facts = try factList(story, arena),
         .cast = try castList(story, arena),
@@ -123,7 +151,21 @@ fn factList(story: *const Story, arena: Allocator) ![]const FactDump {
     const out = try arena.alloc(FactDump, story.len(.facts));
     for (out, 0..) |*o, i| {
         const f = story.fact(.fromRaw(@intCast(i))); // safe: validated to max_facts
-        o.* = .{ .name = f.name, .scope = story.scope(f.scope), .kind = f.kind, .role = f.role, .items = if (f.enumeration) |e| try itemNames(story, arena, e) else null };
+        o.* = .{
+            .name = f.name,
+            .scope = story.scope(f.scope),
+            .kind = f.kind,
+            .role = f.role,
+            .items = if (f.enumeration) |e| try itemNames(story, arena, e) else null,
+            .ref = if (f.ref_kind) |k| story.refKind(k) else null,
+            .key = switch (f.key) {
+                .none => null,
+                .items => |e| try paramName(story, arena, .{ .kind = .one_of, .enumeration = e }),
+                .ref => |k| try paramName(story, arena, .{ .kind = .ref, .ref_kind = k }),
+            },
+            .min = if (f.bounds) |b| b.min else null,
+            .max = if (f.bounds) |b| b.max else null,
+        };
     }
     return out;
 }
@@ -144,6 +186,7 @@ fn castList(story: *const Story, arena: Allocator) ![]const CastDump {
 }
 
 fn paramName(story: *const Story, arena: Allocator, p: model.Param) ![]const u8 {
+    if (p.ref_kind) |k| return arena.print("ref({s})", .{story.refKind(k)});
     const e = p.enumeration orelse return @tagName(p.kind);
     const names = try itemNames(story, arena, e);
     return arena.print("{s}({s})", .{ @tagName(p.kind), try std.mem.join(arena, ", ", names) });
@@ -155,7 +198,14 @@ fn externList(story: *const Story, arena: Allocator) ![]const ExternDump {
         const x = story.externFn(.fromRaw(@intCast(i))); // safe: validated below none16
         const params = try arena.alloc([]const u8, x.params.len);
         for (params, 0..) |*p, k| p.* = try paramName(story, arena, story.param(x.params.start + @as(u32, @intCast(k)))); // safe: below a u32 length
-        o.* = .{ .name = x.name, .params = params, .returns = if (x.returns) |r| try paramName(story, arena, r) else null, .action = x.action };
+        o.* = .{
+            .name = x.name,
+            .params = params,
+            .returns = if (x.returns) |r| try paramName(story, arena, r) else null,
+            .action = x.action,
+            .reads = if (x.stamp) |s| s.family else null,
+            .reads_keys = if (x.stamp) |s| s.keys else null,
+        };
     }
     return out;
 }
@@ -177,11 +227,21 @@ fn sectionList(story: *const Story, arena: Allocator) ![]const SectionDump {
     for (out, 0..) |*o, i| {
         const s = story.section(.fromRaw(@intCast(i))); // safe: below a u32 count
         var candidates: ?[]CandidateDump = null;
-        if (s.kind == .pool) {
+        if (s.kind == .pool or s.kind == .rules) {
             const list = try arena.alloc(CandidateDump, s.candidates.len);
             for (list, 0..) |*c, k| {
                 const cand = story.candidate(s.candidates.start + @as(u32, @intCast(k))); // safe: below a u32 length
-                c.* = .{ .name = cand.name, .when = try exprText(story, arena, cand.when), .specificity = cand.specificity, .entry = cand.entry.raw(), .tags = try tagList(story, arena, cand.tags) };
+                c.* = .{
+                    .name = cand.name,
+                    .when = try exprText(story, arena, cand.when),
+                    .specificity = cand.specificity,
+                    .weight = if (cand.weight == 0) null else cand.weight,
+                    .migrate = if (cand.migrate == 0) null else cand.migrate,
+                    .entry = cand.entry.raw(),
+                    .visits = story.fact(cand.visits).name,
+                    .seen = story.fact(cand.seen).name,
+                    .tags = try tagList(story, arena, cand.tags),
+                };
             }
             candidates = list;
         }
@@ -220,8 +280,8 @@ fn effectList(story: *const Story, arena: Allocator, r: Range) !?[]const EffectD
     for (out, 0..) |*o, k| {
         o.* = switch (story.effect(r.start + @as(u32, @intCast(k)))) { // safe: below a u32 length
             .set => |e| .{ .kind = .set, .fact = story.fact(e.fact).name, .value = try exprText(story, arena, e.value) },
-            .add => |e| .{ .kind = .add, .fact = story.fact(e.fact).name, .item = itemOf(story, e.fact, e.item) },
-            .remove => |e| .{ .kind = .remove, .fact = story.fact(e.fact).name, .item = itemOf(story, e.fact, e.item) },
+            .add => |e| .{ .kind = .add, .fact = story.fact(e.fact).name, .item = itemOf(story, e.fact, e.item), .key = try exprText(story, arena, e.key) },
+            .remove => |e| .{ .kind = .remove, .fact = story.fact(e.fact).name, .item = itemOf(story, e.fact, e.item), .key = try exprText(story, arena, e.key) },
             .call => |e| .{ .kind = .call, .action = story.externFn(e.action).name, .args = try exprText(story, arena, e.args), .result = if (e.result) |f| story.fact(f).name else null },
             .change => |e| .{ .kind = .change, .fact = story.fact(e.fact).name, .value = try exprText(story, arena, e.by) },
         };
@@ -298,6 +358,12 @@ pub fn exprText(story: *const Story, arena: Allocator, r: Range) !?[]const u8 {
         switch (t.op) {
             .fact => try out.writer.writeAll(story.fact(.fromRaw(@intCast(t.arg))).name), // safe: validated to max_facts
             .role => try out.writer.print("role:{s}", .{story.fact(.fromRaw(@intCast(t.arg))).name}), // safe: validated to max_facts
+            .keyed => try out.writer.print("keyed:{s}", .{story.fact(.fromRaw(@intCast(t.arg))).name}), // safe: validated to max_facts
+            .happened => try out.writer.print("happened:{s}", .{story.fact(.fromRaw(@intCast(t.arg))).name}), // safe: validated to max_facts
+            .since_changed => {
+                const c = story.change(t.arg);
+                try out.writer.print("since_changed:{s}@{s}", .{ story.fact(c.fact).name, story.fact(c.clock).name });
+            },
             .this => try out.writer.print("this:{s}", .{story.refKind(.fromRaw(@intCast(t.arg)))}), // safe: validated below the kinds' count
             .int => try out.writer.print("{d}", .{story.int(t.arg)}),
             .item => {
@@ -307,7 +373,13 @@ pub fn exprText(story: *const Story, arena: Allocator, r: Range) !?[]const u8 {
             .text => try strand.json.write(&out.writer, story.literal(t.arg), .{}),
             .builtin => {
                 const c = story.builtin(t.arg);
-                try out.writer.print("{s}.{s}/{d}", .{ c.kind, c.name, c.args.len });
+                // what an argument names is its package's to say: a section or a fact, by its place in the graph
+                try out.writer.print("{s}.{s}(", .{ c.kind, c.name });
+                for (0..c.args.len) |a| {
+                    if (a > 0) try out.writer.writeAll(", ");
+                    try out.writer.print("{d}", .{story.builtinArg(c.args.start + @as(u32, @intCast(a)))}); // safe: below a u32 length
+                }
+                try out.writer.writeByte(')');
             },
             .thing => {
                 const th = story.thing(t.arg);
@@ -317,7 +389,7 @@ pub fn exprText(story: *const Story, arena: Allocator, r: Range) !?[]const u8 {
                 const x = story.externFn(.fromRaw(@intCast(t.arg))); // safe: validated below none16
                 try out.writer.print("{s}/{d}", .{ x.name, x.params.len });
             },
-            else => try out.writer.writeAll(@tagName(t.op)),
+            .true, .false, .eq, .ne, .has, .hasnt, .@"and", .@"or", .not, .lt, .le, .gt, .ge, .add, .sub => try out.writer.writeAll(@tagName(t.op)),
         }
     }
     return out.written();
@@ -358,4 +430,58 @@ test "a story's dump names what its ids point at" {
     try std.testing.expect(std.mem.find(u8, text, "\"cond\": \"'go lived/1 not\"") != null);
     try std.testing.expect(std.mem.find(u8, text, "\"section\": \"fork_1985\"") != null);
     try std.testing.expect(std.mem.find(u8, text, "\"visits\": \"visits:kitchen_1985.ask\"") != null);
+}
+
+test "a story's dump holds its rules, the facts each condition reads and the keys written" {
+    const gpa = std.testing.allocator;
+    var b: riverrun.story.Builder = try .init(gpa);
+    defer b.deinit();
+    b.version = 2;
+    const world = try b.scope("world");
+    const person = try b.refKind("person");
+    const gifts = try b.enumeration(&.{ "pelt", "knife" });
+    const opinion = try b.fact(.{ .name = "opinion", .scope = world, .kind = .int, .key = .{ .ref = person }, .bounds = .{ .min = -100, .max = 100 } });
+    const given = try b.fact(.{ .name = "given", .scope = world, .kind = .set_of, .enumeration = gifts, .key = .{ .ref = person } });
+    const pulled = try b.fact(.{ .name = "pulled", .scope = world, .kind = .boolean, .role = .moment });
+    const day = try b.fact(.{ .name = "day", .scope = world, .kind = .int, .role = .clock });
+    const met = try b.fact(.{ .name = "met", .scope = world, .kind = .boolean });
+    const ruth = try b.thing(person, "ruth");
+    const rules = try b.section(.{ .name = "feuds", .kind = .rules, .visits = try b.visits("feuds") });
+    const thanks = try b.effectList(&.{.{ .add = .{ .fact = given, .item = 1, .key = try b.expr(&.{.of(.thing, ruth)}) } }});
+    const when = try b.expr(&.{
+        .of(.thing, ruth),
+        .of(.keyed, opinion.raw()),
+        .of(.int, try b.int(5)),
+        .of(.gt, 0),
+        .of(.happened, pulled.raw()),
+        .of(.@"and", 0),
+        .of(.since_changed, try b.sinceChanged(met, day)),
+        .of(.int, try b.int(3)),
+        .of(.gt, 0),
+        .of(.@"and", 0),
+    });
+    try b.candidate(rules, .{
+        .name = "gift",
+        .when = when,
+        .entry = try b.node(.{ .step = .{ .effects = .{ .effects = thanks } } }),
+        .visits = try b.visits("feuds.gift"),
+        .seen = try b.state("rule.feuds.gift"),
+        .migrate = 2,
+    });
+    const graph = try b.bytes(gpa);
+    defer gpa.free(graph);
+    const story: Story = try .init(graph, .{});
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try write(&story, arena.allocator(), &out.writer);
+    for ([_][]const u8{
+        "\"name\": \"gift\"",
+        "\"when\": \"@person:ruth keyed:opinion 5 gt happened:pulled and since_changed:met@day 3 gt and\"",
+        "\"migrate\": 2",
+        "\"key\": \"@person:ruth\"",
+        "\"key\": \"ref(person)\"",
+        "\"min\": -100",
+    }) |held| try std.testing.expect(std.mem.find(u8, out.written(), held) != null);
 }
