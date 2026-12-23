@@ -109,6 +109,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - An expression that begins with a letter no name holds, `été`, is reported with the whole letter.
 - A row of gathers or conditions one after another nests at most 32 deep, as rows do, and is refused past that; one of
   thousands stopped the reader.
+- `{ else }` after a gather's mark, a part's heading or a condition on its row is refused; what was under it was always
+  said.
 
 ## [0.1.1] - 2026-12-20
 

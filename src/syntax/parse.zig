@@ -854,11 +854,15 @@ const Reader = struct {
         const items = body.stmts.items;
         const last = if (items.len > 0) &items[items.len - 1] else null;
         if (last == null or last.?.kind != .cond or last.?.kind.cond.body.len == 0 or last.?.kind.cond.else_span != null or last.?.kind.cond.on_row) {
-            return r.report(l, "`{{ else }}` follows a `{{ condition }}` block, at its indentation", .{});
+            return r.strayElse(l);
         }
         last.?.kind.cond.otherwise = st.kind.cond.body;
         last.?.kind.cond.else_span = st.kind.cond.cond_span;
         last.?.span = last.?.span.join(st.span);
+    }
+
+    fn strayElse(r: *Reader, l: Line) Error!void {
+        try r.report(l, "`{{ else }}` follows a `{{ condition }}` block, at its indentation", .{});
     }
 
     // The statement at `r.i`, at indentation `indent`, with what is under it.
@@ -899,6 +903,10 @@ const Reader = struct {
     fn onRow(r: *Reader, l: Line, under_row: Under, depth: usize) Fail!ast.Stmt {
         if (depth == max_depth) {
             try r.report(l, "the story nests deeper than {d}", .{max_depth});
+            return error.Invalid;
+        }
+        if (isElse(l.text.text)) {
+            try r.strayElse(l);
             return error.Invalid;
         }
         return r.stmtFrom(l, under_row, depth + 1);
@@ -1636,6 +1644,9 @@ test "each mark design B refuses is reported where it is written, naming the for
         .{ .text = "cast:\n  [voice]\n", .line = 2, .col = 3, .message = "a cast entry's tags stand on a row indented under it" },
         .{ .text = "cast:\n  ada  \"Ada\"  — keeps the ferry\n", .line = 2, .col = 3, .message = "the note after the name takes no dash: `ada \"Ada\" keeps the ferry`" },
         .{ .text = "cast:\n  ada  \"Ada\"  - keeps the ferry\n", .line = 2, .col = 3, .message = "the note after the name takes no dash: `ada \"Ada\" keeps the ferry`" },
+        .{ .text = "== a\n{ x }\n  Hi.\n- { else }\n  Go.\n", .line = 4, .col = 3, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
+        .{ .text = "== a\n{ x } { else }\n  Go.\n", .line = 2, .col = 7, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
+        .{ .text = "== a\n= b { else }\n  Go.\n", .line = 2, .col = 5, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
         .{ .text = "== a\n[x]\n- (ask)\n  [t]\n", .line = 3, .col = 1, .message = "nothing can be indented under a gather" },
     };
     for (cases) |case| {
