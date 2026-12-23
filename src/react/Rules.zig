@@ -78,8 +78,11 @@ pub fn init(gpa: std.mem.Allocator, s: *const story.Story, store: facts.Store, h
             try rules.append(gpa, .{ .section = id, .candidate = index });
         }
     }
-    const touched: std.bit_set.Dynamic = try .initEmpty(gpa, sections.items.len);
-    return .{ .watch = w, .rules = try rules.toOwnedSlice(gpa), .sections = try sections.toOwnedSlice(gpa), .touched = touched };
+    var touched: std.bit_set.Dynamic = try .initEmpty(gpa, sections.items.len);
+    errdefer touched.deinit(gpa);
+    const listed = try rules.toOwnedSlice(gpa);
+    errdefer gpa.free(listed);
+    return .{ .watch = w, .rules = listed, .sections = try sections.toOwnedSlice(gpa), .touched = touched };
 }
 
 pub fn deinit(r: *Rules) void {

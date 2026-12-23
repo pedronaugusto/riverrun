@@ -88,6 +88,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Memory.setKey` refuses a key past the items a fact is kept per, with `ItemOutOfRange`, so what it holds can be saved.
 - The JSON form of a story names the fact a condition reads per thing, watches or counts on, what a builtin's call
   names, and the key an item is added to or taken from a set for.
+- A `Watch.add`, `Watch.init`, `Watch.step` or `Rules.init` that runs out of memory leaves nothing marked, listed or
+  held of what it did not finish.
 - A set gains and loses an item written with digits, `[lived += 1969]`, as it is asked for one.
 
 ## [0.1.1] - 2026-12-20

@@ -187,8 +187,11 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
     errdefer gpa.free(clock_was);
     for (clock_was, 0..) |*v, i| v.* = clockValue(s, store, .fromRaw(@intCast(i))); // safe: below max_facts
     const changes_of = try gpa.alloc(std.ArrayList(u32), n);
-    errdefer gpa.free(changes_of);
     @memset(changes_of, .empty);
+    errdefer {
+        for (changes_of) |*l| l.deinit(gpa);
+        gpa.free(changes_of);
+    }
     for (0..s.len(.changes)) |i| {
         const c = s.change(@intCast(i)); // safe: below a u32 count
         try changes_of[c.fact.raw()].append(gpa, @intCast(i)); // safe: below a u32 count
@@ -262,6 +265,11 @@ pub fn add(w: *Watch, terms: Range, user: u32, f: For) Error!CondId {
     const reuse = w.free.items.len > 0;
     if (!reuse and w.conds.items.len == std.math.maxInt(u32)) return error.TooManyConditions;
     const id: u32 = if (reuse) w.free.items[w.free.items.len - 1] else @intCast(w.conds.items.len); // safe: checked above
+    // a condition that is not added leaves no mark past the last that was
+    errdefer if (!reuse) {
+        w.marked.resize(w.gpa, w.conds.items.len, false) catch unreachable; // glint-ignore: Z026 -- shrinking takes no memory
+        w.unseen.resize(w.gpa, w.conds.items.len, false) catch unreachable; // glint-ignore: Z026 -- shrinking takes no memory
+    };
     if (!reuse) {
         try w.conds.ensureUnusedCapacity(w.gpa, 1);
         try w.marked.resize(w.gpa, w.conds.items.len + 1, false);
@@ -544,8 +552,9 @@ fn refreshInterest(w: *Watch) Error!void {
     for (w.by_fact, w.heaps, w.changes_of, w.keys_of, 0..) |l, h, ch, ks, i| {
         if (l.items.len > 0 or h.slots() > 0 or ch.items.len > 0 or ks.count() > 0) try w.interest.append(w.gpa, .fromRaw(@intCast(i))); // safe: below max_facts
     }
+    const changed = try w.gpa.alloc(FactId, w.interest.items.len);
     w.gpa.free(w.changed);
-    w.changed = try w.gpa.alloc(FactId, w.interest.items.len);
+    w.changed = changed;
     const seen = w.watcher.seen;
     w.watcher = .init(w.interest.items, w.store.changes());
     w.watcher.seen = seen;
@@ -615,10 +624,9 @@ fn fileKey(w: *Watch, at: Filing, f: FactId, key: facts.Key) Error!void {
     const in: FactKey = .{ .fact = f.raw(), .key = key };
     if (isFiled(at, .{ .key = in })) return;
     const gop = try w.by_key.getOrPut(w.gpa, in);
-    if (!gop.found_existing) {
-        gop.value_ptr.* = .empty;
-        try w.keys_of[f.raw()].put(w.gpa, key, {});
-    }
+    if (!gop.found_existing) gop.value_ptr.* = .empty;
+    // told to the fact whether the list is new or left empty by a filing that ran out of memory
+    try w.keys_of[f.raw()].put(w.gpa, key, {});
     try at.cond.filed.append(w.gpa, .{ .in = .{ .key = in }, .pos = @intCast(gop.value_ptr.items.len) }); // safe: below a u32 count
     errdefer _ = at.cond.filed.pop();
     try gop.value_ptr.append(w.gpa, at.id);

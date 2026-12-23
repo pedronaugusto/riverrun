@@ -587,3 +587,46 @@ test "a round that fails loses nothing: the next fires every rule it would have"
     try std.testing.expect(!f.memory.get(bell).boolean);
     try expect.equal(@as(usize, 0), (try r.step()).len);
 }
+
+// A watch over `f`'s story, two conditions of `terms` added, each evaluated: whatever allocation fails, what was not
+// added is not marked, and what was made is let go.
+fn watched(a: std.mem.Allocator, f: *Fixture, terms: story.Range) !void {
+    var w: Watch = try .init(a, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer w.deinit();
+    for (0..2) |i| {
+        _ = w.add(terms, @intCast(i), .{}) catch |err| { // safe: two
+            w.markAll();
+            try expect.equal(i, (w.step() catch return err).len);
+            return err;
+        };
+        try expect.equal(@as(usize, 1), (try w.step()).len);
+    }
+}
+
+fn ruled(a: std.mem.Allocator, f: *Fixture) !void {
+    var r: Rules = try .init(a, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    r.deinit();
+}
+
+test "a watch or its rules that run out of memory keep nothing half made" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const moods = try b.enumeration(&.{ "calm", "angry" });
+    const mood = try b.fact(.{ .name = "mood", .scope = world, .kind = .boolean, .key = .{ .items = moods } });
+    const hour = try b.fact(.{ .name = "hour", .scope = world, .kind = .int, .role = .clock });
+    const met = try b.fact(.{ .name = "met", .scope = world, .kind = .boolean });
+    _ = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const since = try b.sinceChanged(met, hour);
+    try rulesSection(&b, "watch", &.{.{
+        .name = "r",
+        .when = &.{ Term.item(moods.raw(), 1), .of(.keyed, mood.raw()), .of(.fact, hour.raw()), .of(.int, try b.int(3)), .of(.ge, 0), .of(.@"and", 0), .of(.since_changed, since), .of(.int, try b.int(3)), .of(.ge, 0), .of(.@"and", 0) },
+        .effect = .{ .set = .{ .fact = met, .value = try b.expr(&.{.of(.true, 0)}) } },
+    }});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    const terms = f.story.candidate(f.story.section(f.story.sectionNamed("watch").?).candidates.start).when;
+    try std.testing.checkAllAllocationFailures(gpa, watched, .{ &f, terms });
+    try std.testing.checkAllAllocationFailures(gpa, ruled, .{&f});
+}
