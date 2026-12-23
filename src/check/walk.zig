@@ -36,15 +36,17 @@ pub fn run(c: *Checker) Error!void {
 fn section(c: *Checker, id: sym.SectionId) Error!void {
     const s = c.section(id).*;
     try tags.check(c, s.module, id, null, s.node.tags, .section);
+    const module = c.module_names.items[s.module.raw()];
+    const name = if (module.len == 0) s.name else try c.arena.print("{s}.{s}", .{ module, s.name });
     var unit: Unit = .{
         .scope = .{ .module = s.module, .section = id, .part = null },
-        .path = .{ .section = s.name, .part = null, .ordinal = 0 },
+        .path = .{ .section = name, .part = null, .ordinal = 0 },
     };
     try body(c, &unit, s.node.body);
     for (s.parts, 0..) |p, i| {
         unit = .{
             .scope = .{ .module = s.module, .section = id, .part = @intCast(i) }, // safe: parts were numbered in u16
-            .path = .{ .section = s.name, .part = p.name, .ordinal = 0 },
+            .path = .{ .section = name, .part = p.name, .ordinal = 0 },
         };
         try tags.check(c, s.module, id, unit.scope.part, p.node.tags, .part);
         if (p.node.when) |*w| {

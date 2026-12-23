@@ -20,6 +20,7 @@ const Error = Checker.Error;
 
 /// Where a line is, for an id derived from it.
 pub const Path = struct {
+    /// The section's name, qualified by its module: two modules may each have a section of one name.
     section: []const u8,
     part: ?[]const u8,
     /// The line's place among the lines and choices of its section or part, from zero.

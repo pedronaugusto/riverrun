@@ -343,6 +343,25 @@ test "two modules may each have a speaker of one name, each with its own words" 
     }
 }
 
+test "two modules may each have a section of one name with the same line, untagged" {
+    const t = try Told.init(gpa, &.{
+        \\module harbour
+        \\== start
+        \\Night falls.
+        \\-> end
+        ,
+        \\module castle
+        \\== start
+        \\Night falls.
+        \\-> harbour.start
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("castle.start"));
+    try t.line("Night falls.");
+    try t.line("Night falls.");
+    try t.end();
+}
+
 test "a registered kind's builtin is compiled for its package, and its pass adds a block" {
     const quest: check.Kind = .{ .name = "quest", .builtins = &.{.{ .name = "since", .params = &.{ .part, .int_fact }, .returns = .int }} };
     const Pass = struct {
