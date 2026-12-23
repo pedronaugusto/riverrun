@@ -329,6 +329,7 @@ pub fn init(p: *Play, gpa: std.mem.Allocator, loaded: *walk.Loaded, options: Opt
     };
     @memset(p.states, null);
     loaded.answers = .{ .ctx = p, .answer = answer };
+    errdefer p.deinit();
     p.begin() catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Refused => unreachable, // unreachable: nothing is given at the first start

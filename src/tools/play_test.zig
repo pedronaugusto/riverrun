@@ -1067,6 +1067,7 @@ const Bell = struct {
         const s = game.story.sectionNamed("bell") orelse return null;
         _ = s;
         const state = try a.create(State);
+        errdefer a.destroy(state);
         state.* = .{ .story = game.story };
         try told.say(.{ .what = "hung", .name = "bell" });
         return state;
@@ -1270,6 +1271,37 @@ test "a scene still to come up is told, though another comes due during the one 
         \\-> end
         \\
     );
+}
+
+fn begun(a: std.mem.Allocator, loaded: *walk.Loaded, options: Play.Options) !void {
+    var p: Play = undefined;
+    try p.init(a, loaded, options);
+    defer p.deinit();
+    while (try p.next()) |_| {}
+}
+
+test "a play that runs out of memory as it begins holds none, and answers no query" {
+    var h: Held = undefined;
+    try h.init(bell,
+        \\facts:
+        \\  hour: int   (clock)
+        \\  met: bool
+        \\== a
+        \\[met = true]
+        \\Waiting.
+        \\-> end
+        \\== bell
+        \\The bell rings.
+        \\<-
+        \\== watch (rules)
+        \\= heard   when { met and hour < 3 }
+        \\  [met = false]
+    );
+    defer h.deinit();
+    try std.testing.checkAllAllocationFailures(gpa, begun, .{ &h.loaded, h.p.options });
+    var short: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 1 });
+    try expect.failure(error.OutOfMemory, begun(short.allocator(), &h.loaded, h.p.options));
+    try std.testing.expect(h.loaded.answers.ctx == null);
 }
 
 // ---------------------------------------------------------------- properties
