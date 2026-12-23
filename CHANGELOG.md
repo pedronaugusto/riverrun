@@ -53,6 +53,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Rules.migrate` works each migration out over what those of the versions before it leave, so a save several versions
   behind ends where one migrated at every version would; and a save whose version is past any a story has, either way,
   is migrated or left alone at once.
+- A call or an interruption that fails (a query of the pool it goes to the game could not answer, calls nested too
+  deep) leaves the flow where it was, with nothing counted and no return kept, so going on tells each step once.
 
 ## [0.1.1] - 2026-12-20
 

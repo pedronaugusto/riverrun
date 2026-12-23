@@ -137,7 +137,7 @@ pub fn start(s: *Session, id: FlowId, section: story_.SectionId) Error!void {
     const f = try s.flowAt(id);
     f.reset();
     f.started = true;
-    try s.enter(f, section);
+    try s.enter(f, section, null);
 }
 
 /// Ends `flow`; it can be started again.
@@ -146,21 +146,18 @@ pub fn stop(s: *Session, id: FlowId) Error!void {
 }
 
 /// Runs `section` in `flow` as a call, then goes back to where the flow was:
-/// the step after the one being delivered, or the choices it was offering.
+/// the step after the one being delivered, or the choices it was offering. One that fails leaves the flow as it was.
 pub fn interrupt(s: *Session, id: FlowId, section: story_.SectionId) Error!void {
     const f = try s.startedFlow(id);
     if (f.pending == .outcomes) return error.AwaitingOutcome;
-    if (f.ended) {
-        f.ended = false;
-        f.at = null;
-    }
-    const back: ?NodeId = if (f.pending == .choices) f.pending.choices.node else f.at;
-    try push(f, .{ .back = back, .effect_at = if (f.pending == .choices) 0 else f.effect_at });
+    f.met = null;
+    try s.enter(f, section, switch (f.pending) {
+        .choices => |p| .{ .back = p.node },
+        else => .{ .back = if (f.ended) null else f.at, .effect_at = f.effect_at },
+    });
+    f.ended = false;
     f.pending = .none;
     f.hand = null;
-    f.effect_at = 0;
-    f.met = null;
-    try s.enter(f, section);
 }
 
 /// What `flow` has next for the host.
@@ -217,7 +214,7 @@ pub fn choose(s: *Session, id: FlowId, i: usize) Error!void {
     if (!p.open[i]) return error.ChoiceClosed;
     const at = s.story.node(p.node).step.choices;
     const c = s.story.choice(at.choices.start + p.offered[i]);
-    try s.count(c.visits);
+    try count(s.store, c.visits);
     f.at = c.target;
     f.pending = .none;
 }
@@ -328,15 +325,12 @@ fn walk(s: *Session, f: *Flow, at: NodeId) Error!?Step {
         },
         .branch => |b| f.at = if (try eval.condition(s.evaluation(f), b.cond)) b.then else b.otherwise,
         .gather => |g| {
-            if (g.visits) |v| try s.count(v);
+            if (g.visits) |v| try count(s.store, v);
             f.at = g.next;
         },
         .effects => |e| return s.effects(f, e.effects, e.next),
-        .jump => |section| try s.enter(f, section),
-        .call => |c| {
-            try push(f, .{ .back = c.next });
-            try s.enter(f, c.section);
-        },
+        .jump => |section| try s.enter(f, section, null),
+        .call => |c| try s.enter(f, c.section, .{ .back = c.next }),
         .ret => f.at = null,
         .end => {
             f.at = null;
@@ -348,15 +342,24 @@ fn walk(s: *Session, f: *Flow, at: NodeId) Error!?Step {
     return null;
 }
 
-// Into a section: its visit counted, a pool's candidates chosen.
-fn enter(s: *Session, f: *Flow, id: story_.SectionId) Error!void {
+// Into a section, to go back to `back` once it has run where it is called: its visit counted, a pool's candidates
+// chosen. One that fails has counted nothing and leaves the flow where it was.
+fn enter(s: *Session, f: *Flow, id: story_.SectionId, back: ?Frame) Error!void {
     const section = s.story.section(id);
-    if (section.visits) |v| try s.count(v);
-    f.effect_at = 0;
+    const frames = @as(usize, @intFromBool(back != null)) + @intFromBool(section.kind == .pool);
+    if (f.depth + frames > max_call_depth) return error.CallTooDeep;
+    var picks: pool.Picks = .{};
     if (section.kind == .pool) {
-        const picks = try pool.pick(s.evaluation(f), section);
-        try push(f, .{ .back = null, .pool = .{ .section = id, .picks = picks } });
-    }
+        var cx = s.evaluation(f);
+        var ahead: facts.Ahead = .init(s.store, cx.arena);
+        cx.store = ahead.store();
+        if (section.visits) |v| try count(cx.store, v);
+        picks = try pool.pick(cx, section);
+        try ahead.commit();
+    } else if (section.visits) |v| try count(s.store, v);
+    if (back) |frame| push(f, frame);
+    if (section.kind == .pool) push(f, .{ .back = null, .pool = .{ .section = id, .picks = picks } });
+    f.effect_at = 0;
     f.at = section.entry;
 }
 
@@ -383,14 +386,13 @@ fn handBack(s: *Session, f: *Flow) Error!bool {
     return false;
 }
 
-fn push(f: *Flow, frame: Frame) Error!void {
-    if (f.depth == max_call_depth) return error.CallTooDeep;
+fn push(f: *Flow, frame: Frame) void {
     f.frames[f.depth] = frame;
     f.depth += 1;
 }
 
-fn count(s: *Session, visits: facts.FactId) Error!void {
-    try s.store.set(visits, .{ .int = s.store.get(visits).int +| 1 });
+fn count(store: facts.Store, visits: facts.FactId) Error!void {
+    try store.set(visits, .{ .int = store.get(visits).int +| 1 });
 }
 
 const LineStep = @FieldType(story_.Node.Step, "line");

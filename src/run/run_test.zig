@@ -315,6 +315,56 @@ test "a call returns to the step after it, and an interruption to where the flow
     try t.expectLine(0, "done");
 }
 
+/// Answers whether it is ready, or cannot answer yet.
+const Asked = struct {
+    failing: bool = false,
+
+    const impls = .{ .ready = ready };
+
+    fn ready(a: *Asked, _: run_host.Context) error{NotYet}!bool {
+        return if (a.failing) error.NotYet else true;
+    }
+};
+
+test "a call or an interruption that fails leaves the flow where it was, and nothing counted" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const ready = try b.externFn("ready", &.{}, .{ .kind = .boolean }, false);
+    const barks = try b.section(.{ .name = "barks", .kind = .pool, .pick = 1, .visits = try b.visits("barks") });
+    try b.candidate(barks, .{ .name = "only", .when = try b.expr(&.{.of(.query, ready.raw())}), .entry = try say(&b, "woof", "woof", null), .visits = try b.visits("barks.only"), .seen = try b.state("barks.only") });
+    const main = try testing.scene(&b, "main");
+    const after = try say(&b, "after", "after", null);
+    b.enter(main, try say(&b, "before", "before", try b.node(.{ .step = .{ .call = .{ .section = barks, .next = after } } })));
+    const ask = try testing.scene(&b, "ask");
+    b.enter(ask, try b.node(.{ .step = .{ .choices = .{ .choices = try b.choiceList(&.{
+        .{ .text = try testing.words(&b, "yes", "Yes"), .visits = try b.visits("yes"), .target = try say(&b, "done", "done", null) },
+    }) } } }));
+    var asked: Asked = .{};
+    const t = try Told.init(gpa, try testing.finish(&b, gpa), &asked, Asked.impls);
+    defer t.deinit();
+    const s = &t.session;
+    const flow: Session.FlowId = .fromRaw(0);
+    try s.start(flow, t.section("main"));
+    try t.expectLine(0, "before");
+    asked.failing = true;
+    try expect.failure(error.QueryFailed, s.next(flow));
+    try expect.failure(error.QueryFailed, s.next(flow));
+    try expect.equal(@as(i64, 0), t.memory.get(t.fact("visits:barks")).int);
+    try expect.equal(@as(i64, 0), t.memory.get(t.story.turn()).int);
+    asked.failing = false;
+    for ([_][]const u8{ "woof", "after" }) |w| try t.expectLine(0, w);
+    try t.expectEnd(0);
+    // the choices on offer are on offer still, and what follows them is told once
+    try s.start(flow, t.section("ask"));
+    try expect.equal(@as(usize, 1), (try s.next(flow)).choices.len);
+    asked.failing = true;
+    try expect.failure(error.QueryFailed, s.interrupt(flow, t.section("barks")));
+    try expect.equal(@as(i64, 1), t.memory.get(t.fact("visits:barks")).int);
+    try s.choose(flow, 0);
+    try t.expectLine(0, "done");
+    try t.expectEnd(0);
+}
+
 test "two flows tell over the same facts" {
     const t = try Told.plain(gpa, try calls());
     defer t.deinit();
