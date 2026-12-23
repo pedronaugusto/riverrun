@@ -99,6 +99,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A story's lines, things and changes kept by a clock are each looked up once as they are built, however many it has.
 - A story or a string table is checked in time as its size: records may share a range of at most 64 terms, or a
   template of 64 bytes, a candidate is one section's, and a story carries at most 256 blocks (`TooManyBlocks`).
+- A translation whose slot has more than 32 branches is refused when the table is read.
 
 ## [0.1.1] - 2026-12-20
 

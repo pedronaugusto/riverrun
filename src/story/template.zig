@@ -13,7 +13,8 @@
 //! by category, `{2?one:pelt|other:pelts}`, and each language's table labels
 //! its own: a translation into Polish adds `few` and `many`. Every labelled
 //! slot has `other`, which a category it lacks falls back to. A bare `|` is
-//! literal outside a slot's branches.
+//! literal outside a slot's branches. A slot has at most `format.max_slots`
+//! branches.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
@@ -29,7 +30,7 @@ pub const Error = error{
     SlotOutOfRange,
     /// A value slot given branches, or a slot with branches given none.
     SlotMisused,
-    /// Branches that are not the slot's count.
+    /// Branches that are not the slot's count, or more than any slot has.
     WrongBranches,
     /// A plural's or a gender's branches unlabelled, a category not its kind's or named twice, or no `other`.
     BadCategory,
@@ -102,6 +103,7 @@ const Parser = struct {
                     if (branches == labels.len) return error.BadCategory;
                     labels[branches] = try p.label();
                 }
+                if (branches == format.max_slots) return error.WrongBranches;
                 try p.run(depth + 1, true);
                 branches += 1;
                 if (p.t[p.i] == '}') break;
@@ -233,6 +235,13 @@ test "a template holds values and branches, and checks against its slots" {
     try expect.failure(error.SlotOutOfRange, validate("{2}", &shapes));
     try expect.failure(error.BadTemplate, validate("{1:a|b", null));
     try expect.failure(error.BadTemplate, validate("a}", null));
+    // as many branches as a slot has at most, and one more
+    const bars: [format.max_slots]u8 = @splat('|');
+    inline for (.{ format.max_slots - 1, format.max_slots }) |count| {
+        var buf: [format.max_slots + 4]u8 = undefined;
+        const many = try std.mem.print(&buf, "{{0:{s}}}", .{bars[0..count]});
+        if (count < format.max_slots) try validate(many, null) else try expect.failure(error.WrongBranches, validate(many, null));
+    }
     const Resolver = struct {
         pub fn value(_: @This(), slot: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
             try w.print("<{d}>", .{slot});
