@@ -451,7 +451,8 @@ test "a condition that reads one key, and asks one stamp, several times over is 
     const read = [_]Term{ .of(.this, person.raw()), .of(.keyed, seen.raw()) };
     const asked = [_]Term{ .of(.int, three), .of(.query, count.raw()), .of(.int, three), .of(.ge, 0) };
     const either = [_]Term{.of(.@"or", 0)};
-    const when = try b.expr(&(read ++ read ++ either ++ read ++ either ++ asked ++ either ++ asked ++ either ++ asked ++ either));
+    const once = try b.expr(&(read ++ asked ++ either));
+    const thrice = try b.expr(&(read ++ read ++ either ++ read ++ either ++ asked ++ either ++ asked ++ either ++ asked ++ either));
     var f: Fixture = undefined;
     try f.init(try testing.finish(&b, gpa));
     defer f.deinit();
@@ -459,18 +460,22 @@ test "a condition that reads one key, and asks one stamp, several times over is 
     f.host = try .bind(gpa, &f.story, &stock, .{ .count = Stock.count }, null);
     var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
     defer w.deinit();
-    var ids: [3]Watch.CondId = undefined;
-    for (&ids, 0..) |*id, i| id.* = try w.add(when, @intCast(i), .{ .this = 7 }); // safe: a few
+    var ids: [4]Watch.CondId = undefined;
+    for (&ids, [_]story.Range{ once, once, once, thrice }, 0..) |*id, when, i| id.* = try w.add(when, @intCast(i), .{ .this = 7 }); // safe: a few
     _ = try w.step();
+    // each taken out moves the last of its lists into its place
+    try w.remove(ids[2]);
     try w.remove(ids[0]);
     // the rest are filed where they were, by the key and by the stamp
     try f.memory.setKey(seen, 7, .{ .boolean = true });
     try expect.equal(@as(usize, 2), (try w.step()).len);
     try w.bump("stock", &.{.{ .int = 3 }});
     try expect.equal(@as(usize, 2), (try w.step()).len);
-    try w.remove(ids[2]);
     try w.remove(ids[1]);
     try f.memory.setKey(seen, 7, .{ .boolean = false });
+    try expect.equal(@as(usize, 1), (try w.step()).len);
+    try w.remove(ids[3]);
+    try f.memory.setKey(seen, 7, .{ .boolean = true });
     try expect.equal(@as(usize, 0), (try w.step()).len);
 }
 
