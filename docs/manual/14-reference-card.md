@@ -293,8 +293,9 @@ OTTO: That's the fair. Sold 0 today.
 ## The grammar
 
 River's rows, as the reader reads them: the grammar of [docs/design.md](../design.md), the design of record, which
-the test step holds this copy to, and every form in it a row of the card above. `NL` ends a row and `IND` is its
-indentation, in spaces: what is indented deeper under a row belongs to it.
+the test step holds this copy to, and every form in it a row of the card above but `(role)`, which marks a thing a
+package's section is given, among the section's own facts. `NL` ends a row and `IND` is its indentation, in spaces:
+what is indented deeper under a row belongs to it.
 
 ```text
 file        = [ "module" name NL ] { row }
@@ -305,9 +306,9 @@ declaration = "version:" int
             | "cast:" NL { IND name quoted [ words ] NL { IND brackets NL } }
             | "extras:" words { "," words }
             | "facts" [ "(" name ")" ] ":" NL { IND fact NL }
-            | "const:" NL { IND name "=" value NL }
+            | "const:" NL { IND name "=" ( int | quoted | "true" | "false" ) NL }
             | "extern:" NL { IND extern NL }
-fact        = name [ "(" ( name | "one of" list ) ")" ] ":" type [ "(game)" | "(clock)" | "(moment)" ]
+fact        = name [ "(" ( name | "one of" list ) ")" ] ":" type { "(game)" | "(clock)" | "(moment)" | "(role)" }
 type        = "bool" | "int" [ "from" int "to" int ] | "text" | "one of" list | "set of" list | "ref of" name
 list        = name { "," name }
 extern      = name "(" [ params ] ")" [ "->" type ] [ "(action)" ] [ "(reads" name [ "(" list ")" ] ")" ]
@@ -317,16 +318,17 @@ heading     = "==" name [ "(" ( "pool" [ int ] | "rules" | name ) ")" ]
             | "=" name [ "when" "{" expr "}" ] [ statement ]
 brackets    = "[" bracket "]" { "[" bracket "]" }
 bracket     = name [ value { "," value } ]                    ; a tag
-            | name [ "(" expr ")" ] ( "=" | "+=" | "-=" ) expr  ; an effect on a fact
-            | name "(" [ expr { "," expr } ] ")"              ; an action
-value       = word | number | quoted
+            | place [ "(" expr ")" ] ( "=" | "+=" | "-=" ) expr  ; an effect on a fact
+            | place "(" [ expr { "," expr } ] ")"             ; an action
+value       = word { word } | quoted
+place       = name [ "." name ]                               ; what a module or a section declares, `harbour.met`
 
-statement   = [ "{" expr "}" ] ( line | flow )
+statement   = line | flow
             | ( "*" | "+" ) [ "{" expr "}" ] words
             | "-" [ "(" name ")" ] [ statement ]
-            | "{" expr "}" | "{ else }"
+            | "{" expr "}" [ statement ] | "{ else }"
 line        = [ SPEAKER [ " (" words ")" ] ": " ] words
-flow        = "->" ( name | name "." name | "end" ) [ "->" ] | "<-"
+flow        = "->" ( place | "end" ) [ "->" ] | "<-"
             | "{" expr ":" flow "|" flow "}"
 words       = { text | escape | "{" expr "}" | "{" expr ":" words "|" words "}"
               | "{" ( "seq" | "cycle" | "once" | "shuffle" ) ":" words { "|" words } "}"
@@ -340,7 +342,7 @@ and         = not { "and" not }
 not         = "not" not | rel
 rel         = sum [ ( "=" | "!=" | "<" | "<=" | ">" | ">=" | "has" | "hasnt" ) sum ]
 sum         = atom { ( "+" | "-" ) atom }
-atom        = name [ "(" [ expr { "," expr } ] ")" ] | int | quoted | "true" | "false" | "(" expr ")"
+atom        = place [ "(" [ expr { "," expr } ] ")" ] | int | quoted | "true" | "false" | "(" expr ")"
 ```
 
 A speaker is capitals, digits, `_` and spaces, a cast entry's id or an extra in capitals; a name is letters, digits
