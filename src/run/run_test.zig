@@ -998,11 +998,19 @@ test "a story's things are resolved once, compared as handles, and saved by thei
     try session.start(.fromRaw(0), s.sectionNamed("hunt").?);
     try std.testing.expectEqualStrings("It is Margaret.", (try session.next(.fromRaw(0))).line.text);
 
-    const lookup: run_host.RefLookup = .{ .story = &s, .host = &host };
+    var lookup: run_host.RefLookup = try .init(gpa, &s, &host);
+    defer lookup.deinit(gpa);
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     try facts.snapshot.writeNamed(&memory, &out.writer, life, s.hash(), lookup.names());
     try std.testing.expect(std.mem.find(u8, out.written(), "margaret") != null);
+    const names = lookup.names();
+    try expect.equal(@as(?u64, 41), names.handleOf(names.user, "person", "margaret"));
+    try std.testing.expectEqualStrings("margaret", names.idOf(names.user, "person", 41).?);
+    // a kind is part of a thing's name, and what the story does not name is neither
+    try expect.equal(@as(?u64, null), names.handleOf(names.user, "beast", "margaret"));
+    try expect.equal(@as(?u64, null), names.handleOf(names.user, "person", "tom"));
+    try std.testing.expect(names.idOf(names.user, "beast", 41) == null and names.idOf(names.user, "person", 7) == null);
 }
 
 test "a builtin is answered by the package that owns it, and nothing else" {

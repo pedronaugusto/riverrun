@@ -171,10 +171,57 @@ pub const Host = struct {
 };
 
 /// The host's handles and the ids a story names its things by, for saving refs by name: what
-/// `facts.snapshot.writeNamed` and `readNamed` take. It and what it borrows outlive the names it gives.
+/// `facts.snapshot.writeNamed` and `readNamed` take. Made once the story's things are resolved, and again when they
+/// are resolved again; it and the story outlive the names it gives. A thing is looked up in the same time however
+/// many the story names.
 pub const RefLookup = struct {
-    story: *const story.Story,
-    host: *const Host,
+    by_id: std.HashMapUnmanaged(RefName, u64, ById, std.hash_map.default_max_load_percentage) = .empty,
+    by_handle: std.HashMapUnmanaged(Handled, []const u8, ByHandle, std.hash_map.default_max_load_percentage) = .empty,
+
+    const Handled = struct { kind: []const u8, handle: u64 };
+
+    const ById = struct {
+        pub fn hash(_: ById, n: RefName) u64 {
+            var h: std.hash.Wyhash = .init(n.kind.len);
+            h.update(n.kind);
+            h.update(n.id);
+            return h.final();
+        }
+
+        pub fn eql(_: ById, a: RefName, b: RefName) bool {
+            return std.mem.eql(u8, a.id, b.id) and std.mem.eql(u8, a.kind, b.kind);
+        }
+    };
+
+    const ByHandle = struct {
+        pub fn hash(_: ByHandle, h: Handled) u64 {
+            return std.hash.Wyhash.hash(h.handle, h.kind);
+        }
+
+        pub fn eql(_: ByHandle, a: Handled, b: Handled) bool {
+            return a.handle == b.handle and std.mem.eql(u8, a.kind, b.kind);
+        }
+    };
+
+    /// The things `s` names, as `host`, which serves it, resolved them. Two ids of one handle are saved as the first.
+    pub fn init(gpa: std.mem.Allocator, s: *const story.Story, host: *const Host) error{OutOfMemory}!RefLookup {
+        var l: RefLookup = .{};
+        errdefer l.deinit(gpa);
+        for (host.refs, 0..) |handle, i| {
+            const t = s.thing(@intCast(i)); // safe: refs are one per thing
+            const id = try l.by_id.getOrPut(gpa, .{ .kind = t.kind, .id = t.id });
+            if (!id.found_existing) id.value_ptr.* = handle;
+            const named = try l.by_handle.getOrPut(gpa, .{ .kind = t.kind, .handle = handle });
+            if (!named.found_existing) named.value_ptr.* = t.id;
+        }
+        return l;
+    }
+
+    pub fn deinit(l: *RefLookup, gpa: std.mem.Allocator) void {
+        l.by_id.deinit(gpa);
+        l.by_handle.deinit(gpa);
+        l.* = undefined;
+    }
 
     pub fn names(l: *const RefLookup) facts.RefNames {
         return .{ .user = l, .idOf = idOf, .handleOf = handleOf };
@@ -182,21 +229,12 @@ pub const RefLookup = struct {
 
     fn idOf(user: ?*const anyopaque, kind: []const u8, handle: u64) ?[]const u8 {
         const l: *const RefLookup = @ptrCast(@alignCast(user)); // safe: made by `names`
-        for (l.host.refs, 0..) |h, i| {
-            if (h != handle) continue;
-            const t = l.story.thing(@intCast(i)); // safe: refs are one per thing
-            if (std.mem.eql(u8, t.kind, kind)) return t.id;
-        }
-        return null;
+        return l.by_handle.get(.{ .kind = kind, .handle = handle });
     }
 
     fn handleOf(user: ?*const anyopaque, kind: []const u8, id: []const u8) ?u64 {
         const l: *const RefLookup = @ptrCast(@alignCast(user)); // safe: made by `names`
-        for (0..l.host.refs.len) |i| {
-            const t = l.story.thing(@intCast(i)); // safe: refs are one per thing
-            if (std.mem.eql(u8, t.kind, kind) and std.mem.eql(u8, t.id, id)) return l.host.refs[i];
-        }
-        return null;
+        return l.by_id.get(.{ .kind = kind, .id = id });
     }
 };
 

@@ -22,6 +22,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Saved cursors are version 3, and `Session.restoreCursors` refuses those of versions 1 and 2 with
   `UnsupportedVersion`: a host whose players hold them starts the section again. Facts' snapshots are unchanged.
 - `Session.speaker` takes an arena, where a name with a mark a template escapes is written, and may run out of memory.
+- `run.RefLookup` is made with `RefLookup.init(gpa, &story, &host)` once the things are resolved, and freed with
+  `deinit`: it finds a thing in the same time however many the story names, where each key saved or restored looked
+  through them all.
 
 ### Added
 
