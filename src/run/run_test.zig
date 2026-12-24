@@ -573,6 +573,75 @@ test "where the flows are survives a recompiled story, found by line id" {
     try expect.failure(error.BadCursors, gone.session.restoreCursors(gpa, saved[0 .. saved.len - 1]));
 }
 
+// A line, gold given on its own, a call into `aside`, gold again and a last line; and what a recompile may add to it.
+const Paying = struct {
+    /// A line ahead of them all, and after it `met` set on its own.
+    before: bool = false,
+    met: bool = false,
+    /// A line between the first line and the gold.
+    between: bool = false,
+};
+
+fn paying(v: Paying) !testing.Built {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const life = try b.scope("life");
+    const gold = try b.fact(.{ .name = "gold", .scope = life, .kind = .int });
+    const met = try b.fact(.{ .name = "met", .scope = life, .kind = .boolean });
+    const aside = try testing.scene(&b, "aside");
+    b.enter(aside, try say(&b, "aside", "Aside.", null));
+    const talk = try testing.scene(&b, "talk");
+    var given: [2]story.NodeId = undefined;
+    const last = try say(&b, "b", "B.", null);
+    given[1] = try b.node(.{ .step = .{ .effects = .{ .effects = try b.effectList(&.{.{ .change = .{ .fact = gold, .by = try b.expr(&.{.of(.int, try b.int(5))}) } }}), .next = last } } });
+    const call = try b.node(.{ .step = .{ .call = .{ .section = aside, .next = given[1] } } });
+    given[0] = try b.node(.{ .step = .{ .effects = .{ .effects = try b.effectList(&.{.{ .change = .{ .fact = gold, .by = try b.expr(&.{.of(.int, try b.int(10))}) } }}), .next = call } } });
+    var first = try say(&b, "a", "A.", if (v.between) try say(&b, "x", "X.", given[0]) else given[0]);
+    if (v.met) first = try b.node(.{ .step = .{ .effects = .{ .effects = try b.effectList(&.{.{ .set = .{ .fact = met, .value = try b.expr(&.{.of(.true, 0)}) } }}), .next = first } } });
+    b.enter(talk, if (v.before) try say(&b, "z", "Z.", first) else first);
+    return testing.finish(&b, gpa);
+}
+
+test "a step with no line id is found again after the line it comes after" {
+    const flow: Session.FlowId = .fromRaw(0);
+    var held: []u8 = undefined;
+    var called: []u8 = undefined;
+    {
+        const t = try Told.plain(gpa, try paying(.{}));
+        defer t.deinit();
+        try t.session.start(flow, t.section("talk"));
+        try t.expectLine(0, "A.");
+        held = try t.session.saveCursors(gpa);
+        errdefer gpa.free(held);
+        try expect.equal(@as(i64, 10), (try t.session.next(flow)).effects[0].change.by);
+        try t.expectLine(0, "Aside.");
+        called = try t.session.saveCursors(gpa);
+    }
+    defer gpa.free(held);
+    defer gpa.free(called);
+    // the gold is given once and A. is not said again, whatever stands before them now
+    for ([_]Paying{ .{}, .{ .before = true }, .{ .before = true, .met = true } }) |now| {
+        const t = try Told.plain(gpa, try paying(now));
+        defer t.deinit();
+        try expect.equal(@as(u8, 0), (try t.session.restoreCursors(gpa, held)).lost);
+        try std.testing.expectEqualStrings("A.", (try t.session.held(flow)).?.text);
+        try expect.equal(@as(i64, 10), (try t.session.next(flow)).effects[0].change.by);
+        try t.expectLine(0, "Aside.");
+        try expect.equal(@as(u8, 0), (try t.session.restoreCursors(gpa, called)).lost);
+        try expect.equal(@as(i64, 5), (try t.session.next(flow)).effects[0].change.by);
+        try t.expectLine(0, "B.");
+        try t.expectEnd(0);
+    }
+    // where a line now follows the one in hand, the flow goes on to it; where the way to the step it goes back to is
+    // another, that step is gone
+    const t = try Told.plain(gpa, try paying(.{ .between = true }));
+    defer t.deinit();
+    try expect.equal(@as(u8, 0), (try t.session.restoreCursors(gpa, held)).lost);
+    try t.expectLine(0, "X.");
+    try expect.equal(@as(i64, 10), (try t.session.next(flow)).effects[0].change.by);
+    try expect.equal(@as(u8, 1), (try t.session.restoreCursors(gpa, called)).lost);
+}
+
 // A count said in a sequence, with the hour and an effect, and what a recompile may change of it.
 const Counting = struct {
     /// A line ahead of the count.

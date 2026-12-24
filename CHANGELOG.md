@@ -19,6 +19,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   all three.
 - A pool that gives more than eight candidates at once is refused where it is written, by `Builder.section` and by a
   story's reader, with `PickTooLarge`; `run.Error` no longer has it. The bound is `story.max_pick`.
+- Saved cursors are version 3, and `Session.restoreCursors` refuses those of versions 1 and 2 with
+  `UnsupportedVersion`: a host whose players hold them starts the section again. Facts' snapshots are unchanged.
 - `Session.speaker` takes an arena, where a name with a mark a template escapes is written, and may run out of memory.
 
 ### Added
@@ -122,6 +124,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   refused.
 - `Play.init` that runs out of memory frees what it made and leaves the loaded story without it.
 - `:set greet("Smith, J") = 3` answers a query whose words hold a comma.
+- Cursors restored under a recompiled story find a step with no line id (effects, a condition, a call) after the line
+  or choice it came after: it was taken for whatever step of its kind stood at its old place, and a flow holding a line
+  went on at another step, or ended.
 - A story with an error is refused however many warnings come before it: `syntax.Diagnostics` counts every error it is
   given, and lists one in a warning's place past 1,024. Such a story was compiled, or stopped the compiler.
 - Narration that begins with a value is spaced as it is written, `{name(to)}'s parcel`, where a space always followed

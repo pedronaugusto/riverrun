@@ -832,7 +832,9 @@ saveCursors() → bytes · restoreCursors(bytes) → report      (facts: snapsho
   choices being offered, which are offered again.
 - **Cursors are saved by name:** each step by its section, its place in that section and its line id. Restored under
   a recompiled story, a step that moved is found by its line id and one that is gone ends its flow, as the report
-  says.
+  says. A step with no line id (effects, a condition, a call) is saved by the way to it from the line or choice it
+  comes after, or from its section's start, and found by that way: gone where a step on it is of another kind, unless
+  it comes straight after that line, when the flow goes on with whatever comes straight after it now.
 - **A flow is saved at any step the host is shown,** a line in its hand among them. The line `next` last handed over
   is held by its flow until the next step, a start, a stop or an interruption, and saved with the cursors with what
   its slots held. Restored, the flow holds it again: `held` hands it over again, worded as it was, its effects worked
