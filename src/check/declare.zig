@@ -84,8 +84,11 @@ fn speaker(c: *Checker, s: sym.Speaker) Error!void {
 
 // ---------------------------------------------------------------- the expression namespace
 
-// `by` is the section that brings it, for a fact a section declares rather than the story.
-fn fact(c: *Checker, module: sym.ModuleId, scope: ?[]const u8, f: *const ast.Fact, by: ?sym.SectionId) Error!void {
+// The section that brings a fact, and whether it is named within it.
+const Bringer = struct { section: sym.SectionId, within: bool };
+
+// `by` is for a fact a section declares rather than the story.
+fn fact(c: *Checker, module: sym.ModuleId, scope: ?[]const u8, f: *const ast.Fact, by: ?Bringer) Error!void {
     if (c.facts.items.len == sym.limits.facts) {
         return c.err(f.name.span, "the story declares more than {d} facts", .{sym.limits.facts});
     }
@@ -99,7 +102,7 @@ fn fact(c: *Checker, module: sym.ModuleId, scope: ?[]const u8, f: *const ast.Fac
     }
     if (f.bounds != null and f.clock) try c.err(f.name.span, "`{s}` is a clock, which only moves on: it has no bounds", .{f.name.text});
     const id = sym.idOf(sym.FactId, c.facts.items.len);
-    if (!try named(c, module, f.name, .{ .fact = id }, by)) return;
+    if (!try named(c, module, f.name, .{ .fact = id }, if (by) |b| b.section else null)) return;
     try c.facts.append(c.arena, .{
         .name = f.name.text,
         .scope = scope,
@@ -111,7 +114,8 @@ fn fact(c: *Checker, module: sym.ModuleId, scope: ?[]const u8, f: *const ast.Fac
         .bounds = f.bounds,
         .module = module,
         .span = f.name.span,
-        .by = by,
+        .by = if (by) |b| b.section else null,
+        .within = if (by) |b| b.within else false,
         .role = f.role,
     });
 }
@@ -121,7 +125,7 @@ fn brought(c: *Checker, id: sym.SectionId) Error![]const Checker.Declared {
     const s = c.section(id);
     const declare = (c.kindOfSection(id) orelse return &.{}).declare orelse return &.{};
     const declared = try declare(c.arena, s.node, c.files);
-    for (declared) |*d| if (!d.within) try fact(c, s.module, d.scope, &d.fact, id);
+    for (declared) |*d| if (!d.within) try fact(c, s.module, d.scope, &d.fact, .{ .section = id, .within = false });
     return declared;
 }
 
@@ -148,7 +152,7 @@ fn within(c: *Checker, id: sym.SectionId, scope: ?[]const u8, declared: ast.Fact
     f.name.text = try c.arena.print("{s}.{s}", .{ s.name, f.name.text });
     f.game = f.game or f.role;
     s.declares = true;
-    try fact(c, s.module, scope, &f, id);
+    try fact(c, s.module, scope, &f, .{ .section = id, .within = true });
 }
 
 // A name declared within section `s` is `s.name` outside it and `name` inside, so it must neither be read as a

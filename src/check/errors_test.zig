@@ -1264,6 +1264,30 @@ test "a section kept per thing reads and writes its own for the one it is evalua
     try std.testing.expect(c.facts[c.fact("bounty.ask").?.raw()].key != null);
 }
 
+test "a fact a section kept per thing brings into the story is read for a key there, as anywhere" {
+    const Mooded = struct {
+        fn declare(arena: std.mem.Allocator, s: *const syntax.ast.Section, files: []const syntax.ast.File) error{OutOfMemory}![]const check.Declared {
+            const at = s.name.span;
+            const moods = try arena.dupe(syntax.ast.Name, &.{ .{ .text = "calm", .span = at }, .{ .text = "angry", .span = at } });
+            const mood: check.Declared = .{ .fact = .{ .span = at, .name = .{ .text = "mood", .span = at }, .type = .int, .key = .{ .one_of = moods } } };
+            return std.mem.concat(arena, check.Declared, &.{ try Quest.declare(arena, s, files), &.{mood} });
+        }
+    };
+    const kind: check.Kind = .{ .name = "quest", .declare = Mooded.declare, .per = Repeat.per };
+    var o = try checkOne(
+        \\== bounty (quest)
+        \\  [repeat]
+        \\= ask   when { mood(calm) > 3 }
+        \\  [mood(angry) += 1]
+        \\= late  when { ask and mood > 3 }
+        \\  [mood += 1]
+    , .{ .kinds = &.{kind} });
+    defer o.deinit();
+    try o.has(.err, 5, 23, "`mood` is kept per one of calm, angry: read it for one, `mood(…)`");
+    try o.has(.err, 6, 4, "`mood` is kept per one of calm, angry: write it for one, `mood(…)`");
+    try expect.equal(@as(usize, 2), o.diags.errors());
+}
+
 test "an outcome is kept in a fact with one value, never in one a section keeps per thing" {
     var o = try checkOne(
         \\facts:

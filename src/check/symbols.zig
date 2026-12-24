@@ -114,6 +114,8 @@ pub const Fact = struct {
     set: bool = false,
     /// The section that declares it, for a fact the section brings rather than the story: its own, or its kind's.
     by: ?SectionId = null,
+    /// Named within that section, `quest.stage`: inside it by its own name alone, and kept per thing where it is.
+    within: bool = false,
     /// One of the things its section is about, given when the section starts: `(role)`.
     role: bool = false,
 };

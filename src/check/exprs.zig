@@ -68,8 +68,9 @@ fn lookup(c: *const Checker, scope: Scope, n: []const u8) ?sym.Named {
 
 // Whether `id` is a fact the section `scope` is in declares within it.
 fn isOwn(c: *const Checker, scope: Scope, id: sym.FactId) bool {
-    const by = c.facts.items[id.raw()].by orelse return false;
-    return by.eql(scope.section) and c.sections.items[scope.section.raw()].declares;
+    const f = &c.facts.items[id.raw()];
+    const by = f.by orelse return false;
+    return f.within and by.eql(scope.section);
 }
 
 /// Whether `e` reads a visit count, which a condition takes as true once above zero.
