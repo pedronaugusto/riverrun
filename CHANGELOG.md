@@ -154,6 +154,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   as the grammar has them; each was narration, said to the player. A choice with no words is refused.
 - A name that begins with a digit, `one of 1st, 2nd` or `2nd_visit: bool`, is read and written like any other; it could
   be declared and nowhere used.
+- A constant's name and a scope's, `facts (…):`, are held to be names where they are written: `dies at = 3` was taken,
+  and could never be read.
 
 ## [0.1.1] - 2026-12-20
 

@@ -210,7 +210,12 @@ const Reader = struct {
             return null;
         };
         if (!std.mem.eql(u8, t[close..], "):")) try r.report(l, "a facts heading ends with `):`", .{});
-        return .{ .name = r.name(l.text.cut("facts (".len, close).trim()), .span = l.text.cut("facts ".len, close + 1).span(r.file) };
+        const n = l.text.cut("facts (".len, close).trim();
+        if (!isName(n.text)) {
+            try r.report(l, "`{s}` is not a name: a scope's name is letters, digits and `_`", .{n.text});
+            return null;
+        }
+        return .{ .name = r.name(n), .span = l.text.cut("facts ".len, close + 1).span(r.file) };
     }
 
     // `a, b, c`: names.
@@ -454,11 +459,16 @@ const Reader = struct {
                 try r.report(l, "a constant is `name = value`", .{});
                 continue;
             };
+            const n = l.text.to(eq).trim();
+            if (!isName(n.text)) {
+                try r.report(l, "`{s}` is not a name: a constant's name is letters, digits and `_`", .{n.text});
+                continue;
+            }
             const value = expr.parse(r.arena, r.gpa, r.diags, r.file, l.text.from(eq + 1).trim()) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Invalid => continue,
             };
-            try out.append(r.arena, .{ .span = l.span(r.file), .name = r.name(l.text.to(eq).trim()), .value = value.* });
+            try out.append(r.arena, .{ .span = l.span(r.file), .name = r.name(n), .value = value.* });
         }
         return out.toOwnedSlice(r.arena);
     }
