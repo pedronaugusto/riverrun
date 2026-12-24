@@ -1661,7 +1661,7 @@ test "a quoted text in braces holds the marks a row is read by, in a condition, 
     try std.testing.expectEqualStrings("a}: b", f.sections[1].subsections[0].when.?.kind.binary.rhs.kind.string);
 }
 
-test "each mark design B refuses is reported where it is written, naming the form it means" {
+test "each mark of the earlier syntax is reported where it is written, naming the form it means" {
     const cases = [_]struct { text: []const u8, line: u32, col: u32, message: []const u8 }{
         .{ .text = "== a\n~ x = 1\n", .line = 2, .col = 1, .message = "`~` is gone: an effect is written in brackets, `[x = 1]`" },
         .{ .text = "== a\n->> b\n", .line = 2, .col = 1, .message = "`->>` is gone: a call is `-> b ->`" },

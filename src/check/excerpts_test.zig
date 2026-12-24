@@ -1,6 +1,6 @@
-//! The six excerpts of design B as its proposal wrote them (`.wt/agents/river-syntax/PROPOSAL.md`, 5.1 to 5.6),
-//! each read and checked against a vocabulary that declares the names it uses: a host's tags, a quest's kind, the
-//! cast, the facts and the externs. Each reads with no diagnostic and checks with none but what is noted.
+//! Six excerpts of games' stories, the ones the language was designed on, each read and checked against a vocabulary
+//! that declares the names it uses: a host's tags, a quest's kind, the cast, the facts and the externs. Each reads
+//! with no diagnostic and checks with none but what is noted.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;

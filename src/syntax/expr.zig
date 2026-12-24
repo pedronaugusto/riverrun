@@ -72,8 +72,7 @@ const Parser = struct {
         return e;
     }
 
-    // A word if one starts here, without consuming it.
-    // A name, `module.name` qualified, without consuming it.
+    // The word that starts here, a name with its module's among them, `harbour.met`, or none; it is not taken.
     fn peekWord(p: *Parser) []const u8 {
         p.space();
         var j = p.i;
