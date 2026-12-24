@@ -48,11 +48,13 @@ pub fn line(w: *std.Io.Writer, files: []const ast.File, d: syntax.source.Diagnos
     try w.print("{s}:{d}:{d}-{d}:{d}: {s}: {s}\n", .{ f.path, r.from.line, r.from.col, r.to.line, r.to.col, word(d.severity), d.message });
 }
 
-/// Every diagnostic in the order they were given, then, where more were found than are kept, a line that says
-/// how many were left out.
+/// Every diagnostic listed, in the order they were given, then, where more were found, a line that says how many were
+/// left out: an error where errors are among them, a warning where they are all warnings.
 pub fn all(w: *std.Io.Writer, files: []const ast.File, diags: *const syntax.Diagnostics) std.Io.Writer.Error!void {
     for (diags.list.items) |d| try line(w, files, d);
-    if (diags.dropped > 0) try w.print("{s}: error: {d} more problems were found than are listed: fix these and check again\n", .{ program, diags.dropped });
+    if (diags.dropped == 0) return;
+    const severity: Severity = if (diags.errors() > syntax.source.max_diagnostics) .err else .warning;
+    try w.print("{s}: {s}: {d} more problems were found than are listed: fix these and check again\n", .{ program, word(severity), diags.dropped });
 }
 
 /// A problem with a whole file, by its path alone: one that cannot be read.

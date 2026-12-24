@@ -83,12 +83,17 @@ pub const Diagnostic = struct {
     message: []const u8,
 };
 
-/// The most diagnostics kept for one story: past this, one more says so.
+/// The most diagnostics listed for one story: past this, how many more there were is said.
 pub const max_diagnostics = 1024;
 
 pub const Diagnostics = struct {
+    /// What was found, in order, at most `max_diagnostics`: past that an error takes the place of the last warning
+    /// listed, and anything else is counted alone.
     list: std.ArrayList(Diagnostic) = .empty,
+    /// How many were found and are not listed.
     dropped: usize = 0,
+    /// How many errors were found, listed or not.
+    refusals: usize = 0,
 
     pub fn deinit(d: *Diagnostics, gpa: std.mem.Allocator) void {
         for (d.list.items) |item| gpa.free(item.message);
@@ -97,19 +102,26 @@ pub const Diagnostics = struct {
     }
 
     pub fn add(d: *Diagnostics, gpa: std.mem.Allocator, span: Span, severity: Severity, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!void {
-        if (d.list.items.len == max_diagnostics) {
+        const errors_alone = d.refusals >= max_diagnostics;
+        if (severity == .err) d.refusals += 1;
+        const full = d.list.items.len == max_diagnostics;
+        if (full) {
             d.dropped += 1;
-            return;
+            if (severity != .err or errors_alone) return;
         }
         const message = try gpa.print(fmt, args);
         errdefer gpa.free(message);
+        if (full) {
+            var last = d.list.items.len - 1;
+            while (last > 0 and d.list.items[last].severity == .err) last -= 1;
+            gpa.free(d.list.orderedRemove(last).message);
+        }
         try d.list.append(gpa, .{ .span = span, .severity = severity, .message = message });
     }
 
+    /// How many errors were found, listed or not: a story with one is refused, however much else is wrong with it.
     pub fn errors(d: *const Diagnostics) usize {
-        var n: usize = 0;
-        for (d.list.items) |item| n += @intFromBool(item.severity == .err);
-        return n;
+        return d.refusals;
     }
 };
 
@@ -121,4 +133,23 @@ test "diagnostics are collected, and counted by severity" {
     try d.add(gpa, .{ .file = 0, .start = 9, .end = 12 }, .warning, "nothing sets {s}", .{"met"});
     try expect.equal(@as(usize, 1), d.errors());
     try std.testing.expectEqualStrings("unknown speaker MUM", d.list.items[0].message);
+}
+
+test "an error past the most that are listed is counted, and listed in a warning's place while there is one" {
+    const gpa = std.testing.allocator;
+    var d: Diagnostics = .{};
+    defer d.deinit(gpa);
+    const at: Span = .{ .file = 0, .start = 0, .end = 1 };
+    for (0..max_diagnostics + 3) |i| try d.add(gpa, at, .warning, "warning {d}", .{i});
+    try expect.equal(@as(usize, 0), d.errors());
+    try expect.equal(@as(usize, 3), d.dropped);
+    for (0..max_diagnostics) |i| try d.add(gpa, at, .err, "error {d}", .{i});
+    try expect.equal(@as(usize, max_diagnostics), d.errors());
+    try expect.equal(@as(usize, max_diagnostics), d.list.items.len);
+    for (d.list.items) |item| try expect.equal(Severity.err, item.severity);
+    try std.testing.expectEqualStrings("error 0", d.list.items[0].message);
+    try d.add(gpa, at, .err, "one more", .{});
+    try expect.equal(@as(usize, max_diagnostics + 1), d.errors());
+    try expect.equal(@as(usize, max_diagnostics), d.list.items.len);
+    try expect.equal(@as(usize, max_diagnostics + 4), d.dropped);
 }

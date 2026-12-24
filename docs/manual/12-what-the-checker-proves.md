@@ -47,8 +47,9 @@ toll.river:18:1-18:7: error: `TOLMAN` is not a speaker: speakers come from `cast
 The checker reports every problem it finds, not only the first, one to a row, in one form whatever the command:
 a person reads it, an editor jumps to it, and an AI can take it apart at the colons. A problem with a whole file has
 its path alone before `error:` (a file that is not there); one with no file at all, such as the game's vocabulary
-naming a start that is not in the story, begins `riverrun:`. Past 1,024 problems, the last row says how many more
-were found. When nothing is wrong, `riverrun check` prints nothing.
+naming a start that is not in the story, begins `riverrun:`. At most 1,024 problems are listed, an error before a
+warning where there is no room for both, and the last row then says how many more were found. When nothing is wrong,
+`riverrun check` prints nothing.
 
 ## What a story that checks has
 

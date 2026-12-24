@@ -147,11 +147,11 @@ fn valueFirst(c: *Checker, u: *Unit, s: *const ast.Stmt, k: *const ast.Cond) Err
     const e = &k.cond;
     // a name or a query's answer, as a value a line says is written; a sum or a comparison stays a condition
     if (e.kind != .name and e.kind != .call) return false;
-    const before = c.diags.list.items.len;
+    const before = c.diags.errors();
     const typed = try exprs.typeOf(c, u.scope, e);
     // what is wrong with it, an argument of a query that has a type among it, is said once, and the row is walked as
     // written
-    const t = if (c.diags.list.items.len == before) typed else null;
+    const t = if (c.diags.errors() == before) typed else null;
     if (t == null) {
         try body(c, u, k.body);
         return true;

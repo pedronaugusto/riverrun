@@ -928,6 +928,26 @@ test "an expression that holds more values at once than a compiled story works o
     try std.testing.expectEqualStrings("this holds more values at once than a compiled story works out (64): write part of it apart", d.message);
 }
 
+test "a story with an error is refused, however many warnings come before it" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var rows: std.ArrayList(u8) = .empty;
+    for (0..syntax.source.max_diagnostics + 100) |_| try rows.appendSlice(a, "Ada: hello.\n");
+    // a section that is not there, and one that runs off its end
+    for ([_][]const u8{ "-> nowhere\n", "" }) |last| {
+        var diags: syntax.Diagnostics = .{};
+        defer diags.deinit(gpa);
+        const tree = try a.create(syntax.ast.File);
+        tree.* = try syntax.parse(a, gpa, &diags, 0, "a.river", try a.print("cast:\n  ada  \"Ada\"\n== s\n{s}{s}", .{ rows.items, last }));
+        var checked = try check.run(gpa, &diags, tree[0..1], .{});
+        defer checked.deinit();
+        try std.testing.expect(diags.errors() > 0);
+        try expect.equal(syntax.source.Severity.err, diags.list.items[diags.list.items.len - 1].severity);
+        try expect.failure(error.StoryHasErrors, compile.run(gpa, &diags, &checked, .{}));
+    }
+}
+
 test "what the compiled format cannot hold is refused where it is written: a name past its length" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();

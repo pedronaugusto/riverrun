@@ -122,6 +122,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   refused.
 - `Play.init` that runs out of memory frees what it made and leaves the loaded story without it.
 - `:set greet("Smith, J") = 3` answers a query whose words hold a comma.
+- A story with an error is refused however many warnings come before it: `syntax.Diagnostics` counts every error it is
+  given, and lists one in a warning's place past 1,024. Such a story was compiled, or stopped the compiler.
 
 ## [0.1.1] - 2026-12-20
 
