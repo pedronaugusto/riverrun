@@ -1462,10 +1462,14 @@ test "a play that runs out of memory as it begins holds none, and answers no que
         \\  [met = false]
     );
     defer h.deinit();
-    try std.testing.checkAllAllocationFailures(gpa, begun, .{ &h.loaded, h.p.options });
+    // `h` has a play of its own over what it loaded
+    var loaded: walk.Loaded = undefined;
+    try loaded.init(gpa, h.out.graph, h.out.words);
+    defer loaded.deinit();
+    try std.testing.checkAllAllocationFailures(gpa, begun, .{ &loaded, h.p.options });
     var short: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 1 });
-    try expect.failure(error.OutOfMemory, begun(short.allocator(), &h.loaded, h.p.options));
-    try std.testing.expect(h.loaded.answers.ctx == null);
+    try expect.failure(error.OutOfMemory, begun(short.allocator(), &loaded, h.p.options));
+    try std.testing.expect(loaded.answers.ctx == null);
 }
 
 // ---------------------------------------------------------------- properties

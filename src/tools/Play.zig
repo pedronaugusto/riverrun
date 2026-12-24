@@ -310,7 +310,8 @@ pub fn leadsOf(a: std.mem.Allocator, options: river.check.Options) error{OutOfMe
 }
 
 /// A play of `loaded`, which stays where it is and outlives it, begun at `options.start`; `next` gives what the
-/// game is given first.
+/// game is given first. A `loaded` has one play at a time: each start gives it a new store, which a play still
+/// open over the last one would be reading.
 pub fn init(p: *Play, gpa: std.mem.Allocator, loaded: *walk.Loaded, options: Options) error{OutOfMemory}!void {
     p.* = .{
         .gpa = gpa,
