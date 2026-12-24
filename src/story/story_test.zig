@@ -8,6 +8,7 @@ const format = @import("format.zig");
 const Story = @import("reader.zig").Story;
 const Builder = @import("builder.zig").Builder;
 const strings = @import("strings.zig");
+const model = @import("model.zig");
 const testing = @import("testing.zig");
 
 test "a built story reads back step for step" {
@@ -265,9 +266,10 @@ test "a story carries stamps, builtins and the blocks its packages own" {
     try std.testing.expectEqualStrings("stages", block.bytes);
     try std.testing.expect(story.block("delta") == null);
     // a range a package's block names is checked as a condition before it is used
-    try story.condition(when);
-    try expect.failure(error.BadExpression, story.condition(.{ .start = when.start, .len = 2 }));
-    try expect.failure(error.OutOfRange, story.condition(.{ .start = when.start, .len = 99 }));
+    var conditions = story.conditions();
+    try conditions.check(when);
+    try expect.failure(error.BadExpression, conditions.check(.{ .start = when.start, .len = 2 }));
+    try expect.failure(error.OutOfRange, conditions.check(.{ .start = when.start, .len = 99 }));
 }
 
 test "a part reads back as part of its section, and a part of a part is refused" {
@@ -288,6 +290,29 @@ test "a part reads back as part of its section, and a part of a part is refused"
     const deeper = try b.section(.{ .name = "talk.ask.again", .visits = try b.visits("talk.ask.again"), .part_of = ask });
     b.enter(deeper, end);
     try expect.failure(error.BadNode, b.bytes(gpa));
+}
+
+test "a line of many words is one text's, and a short one may be many's" {
+    const gpa = std.testing.allocator;
+    for ([_]usize{ format.max_shared, format.max_shared + 1 }) |len| {
+        var b: Builder = try .init(gpa);
+        defer b.deinit();
+        const words: [format.max_shared + 1]u8 = @splat('a');
+        const line = try b.line("talk.a", words[0..len]);
+        const talk = try b.section(.{ .name = "talk", .visits = try b.visits("talk") });
+        var next: ?model.NodeId = null;
+        for (0..4) |_| next = try b.node(.{ .step = .{ .line = .{ .text = try b.text(line, &.{}), .next = next } } });
+        b.enter(talk, next.?);
+        const graph = try b.bytes(gpa);
+        defer gpa.free(graph);
+        const table = try b.stringBytes(gpa, "en", 0);
+        defer gpa.free(table);
+        const story: Story = try .init(graph, .{});
+        const strings_: strings.Strings = try .init(table, .{});
+        if (len > format.max_shared) {
+            try expect.failure(error.BadTemplate, strings.check(&story, &strings_));
+        } else try strings.check(&story, &strings_);
+    }
 }
 
 test "a pool that gives more at once than a story holds is refused, built or read" {
@@ -317,11 +342,20 @@ test "a long condition is one step's, a candidate one section's, and the blocks 
         const talk = try b.section(.{ .name = "talk", .visits = try b.visits("talk") });
         const last = try b.node(.{ .step = .{ .branch = .{ .cond = when, .then = null, .otherwise = null } } });
         b.enter(talk, last);
-        gpa.free(try b.bytes(gpa));
+        const graph = try b.bytes(gpa);
+        defer gpa.free(graph);
+        const story: Story = try .init(graph, .{});
         b.enter(talk, try b.node(.{ .step = .{ .branch = .{ .cond = when, .then = last, .otherwise = null } } }));
+        // and so for the conditions a package's block names, one after another
+        var conditions = story.conditions();
+        try conditions.check(when);
         if (when.len > format.max_shared) {
             try expect.failure(error.BadExpression, b.bytes(gpa));
-        } else gpa.free(try b.bytes(gpa));
+            try expect.failure(error.BadExpression, conditions.check(when));
+        } else {
+            gpa.free(try b.bytes(gpa));
+            try conditions.check(when);
+        }
     }
 
     var b: Builder = try .init(gpa);

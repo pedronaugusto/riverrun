@@ -21,6 +21,20 @@ pub const Options = struct {
     verify_hash: bool = true,
 };
 
+/// The conditions of a package's block, checked as every condition the graph names is, and in time as the story's size
+/// however many the block names: one of at most `format.max_shared` terms may be named many times, and the longer ones
+/// together fit the story's terms.
+pub const Conditions = struct {
+    story: *const Story,
+    /// The terms left for conditions longer than a shared one.
+    long: u32,
+
+    /// That `r` is a range of the story's terms typed as a condition.
+    pub fn check(c: *Conditions, r: Range) Error!void {
+        return validate.condition(&c.story.g, r, &c.long);
+    }
+};
+
 pub const Story = struct {
     g: Graph,
 
@@ -276,10 +290,10 @@ pub const Story = struct {
         return codec.decodeEffect(s.g.get(.effects, i));
     }
 
-    /// That `r` is a range of the terms typed as a condition, as every condition the graph names is: a package's
-    /// block names conditions riverrun's reader never saw, and is never trusted.
-    pub fn condition(s: *const Story, r: Range) Error!void {
-        return validate.condition(&s.g, r);
+    /// What checks the conditions a package's block names, which riverrun's reader never saw: one for the block, asked
+    /// of each in turn.
+    pub fn conditions(s: *const Story) Conditions {
+        return .{ .story = s, .long = s.len(.terms) };
     }
 
     /// Term `i`: an op and its argument, as `format.Term` documents.

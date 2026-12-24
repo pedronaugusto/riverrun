@@ -15,10 +15,10 @@ const Term = format.Term;
 const none = format.none;
 const none16 = format.none16;
 
-/// That `r` is a range of terms typed as a condition: what a package checks of the conditions its block names.
-pub fn condition(g: *const Graph, r: Range) Error!void {
-    var long = g.len(.terms);
-    try expr(g, r, .condition, &long);
+/// That `r` is a range of terms typed as a condition: what a package checks of the conditions its block names. A long
+/// one is taken from `long`, as `expr` says.
+pub fn condition(g: *const Graph, r: Range, long: *u32) Error!void {
+    try expr(g, r, .condition, long);
 }
 
 pub fn all(g: *const Graph) Error!void {

@@ -25,6 +25,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `run.RefLookup` is made with `RefLookup.init(gpa, &story, &host)` once the things are resolved, and freed with
   `deinit`: it finds a thing in the same time however many the story names, where each key saved or restored looked
   through them all.
+- `Story.condition` is `Story.conditions`, one `Conditions` for a package's block, whose `check` takes each condition
+  the block names: `var conditions = s.conditions(); try conditions.check(range)`. Together they are checked in time as
+  the story's size, however many the block names.
 
 ### Added
 
@@ -168,6 +171,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   refusal could stop the program.
 - A graph in which a section, a thing or anything else the story declares has a name of more than 256 bytes is refused
   when it is read, as the builder refuses to write one: a save of it could not be loaded, or stopped the program.
+- `checkStrings` takes time as the story's and the table's size, however many texts a graph gives one line: a line of
+  more than 64 bytes is one text's.
 
 ## [0.1.1] - 2026-12-20
 

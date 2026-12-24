@@ -232,7 +232,7 @@ first changes, `at` is 0.
 block_bytes. A package's own data beside the graph (cairn's stages and dependency
 index), one block per name. riverrun checks only that the bytes lie in the table; the
 package owns their layout, validates them before use, and versions them itself; a range
-of terms a block names is checked as a condition is (`Story.condition`), since nothing
+of terms a block names is checked as a condition is (`Story.conditions`), since nothing
 else in the graph points at it.
 
 ### Sections and pools
@@ -448,5 +448,6 @@ Before it trusts a graph, a reader checks:
 
 A string table is checked for its header, sorted unique nonzero ids, entries
 parallel to them, names in its bytes, and every template's syntax; whether it serves
-a graph is the separate check above. A graph that passes cannot make an executor
+a graph is the separate check above. A template of at most 64 bytes may be shared, by ids in the
+table and by a graph's texts; the longer ones together fit the table's bytes. A graph that passes cannot make an executor
 read out of bounds or meet a value of the wrong kind.

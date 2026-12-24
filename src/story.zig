@@ -13,6 +13,7 @@ pub const format = format_;
 pub const template = @import("story/template.zig");
 
 pub const Story = @import("story/reader.zig").Story;
+pub const Conditions = @import("story/reader.zig").Conditions;
 pub const Options = @import("story/reader.zig").Options;
 pub const Error = @import("story/reader.zig").Error;
 pub const Builder = @import("story/builder.zig").Builder;

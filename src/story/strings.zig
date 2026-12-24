@@ -151,11 +151,15 @@ pub const CheckError = error{ MissingLine, TooManySlots } || templates.Error;
 
 /// Whether `strings` serves `story`: every text's, every speaker's and every
 /// tag value's line present, and every template using its text's slots as
-/// the graph does (a speaker's and a tag value's using none).
+/// the graph does (a speaker's and a tag value's using none). A template of
+/// at most `format.max_shared` bytes may be many texts'; the longer ones
+/// together, each time one is used, are no more than the table's bytes, so
+/// this takes time as the two files' size.
 pub fn check(story: *const Story, strings: *const Strings) CheckError!void {
+    var long = strings.t.raw(.bytes).len;
     for (0..story.len(.texts)) |i| {
         const t = story.text(.fromRaw(@intCast(i))); // safe: below a u32 count
-        const words = strings.template(t.line) orelse return error.MissingLine;
+        const words = try used(strings, t.line, &long);
         var shapes: [format.max_slots]templates.Shape = undefined;
         if (t.slots.len > shapes.len) return error.TooManySlots;
         for (shapes[0..t.slots.len], 0..) |*sh, k| {
@@ -167,15 +171,25 @@ pub fn check(story: *const Story, strings: *const Strings) CheckError!void {
     for (0..story.len(.cast)) |i| {
         const c = story.castMember(.fromRaw(@intCast(i))); // safe: validated below none16
         for ([_]?model.LineId{ c.display, c.relation }) |line| {
-            const words = strings.template(line orelse continue) orelse return error.MissingLine;
+            const words = try used(strings, line orelse continue, &long);
             try templates.validate(words, &.{});
         }
     }
     for (0..story.len(.tag_values)) |i| {
         const line = story.tagValue(@intCast(i)).line orelse continue; // safe: below a u32 count
-        const words = strings.template(line) orelse return error.MissingLine;
+        const words = try used(strings, line, &long);
         try templates.validate(words, &.{});
     }
+}
+
+// The template of a line the story uses, taken from `long`, the bytes left for those past a short one's.
+fn used(strings: *const Strings, id: model.LineId, long: *usize) CheckError![]const u8 {
+    const words = strings.template(id) orelse return error.MissingLine;
+    if (words.len > format.max_shared) {
+        if (words.len > long.*) return error.BadTemplate;
+        long.* -= words.len;
+    }
+    return words;
 }
 
 /// A line for `write`.
