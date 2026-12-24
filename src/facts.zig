@@ -45,6 +45,7 @@ pub const Mark = changes.Mark;
 /// The most marks a store's log keeps.
 pub const log_size = changes.log_size;
 pub const Watcher = changes.Watcher;
+pub const Reader = changes.Reader;
 
 pub const Ahead = @import("facts/ahead.zig").Ahead;
 pub const Memory = @import("facts/memory.zig").Memory;

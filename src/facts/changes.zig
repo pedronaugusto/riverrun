@@ -10,9 +10,14 @@
 //! the log still holds it. Any number of readers read one `Changes`, and
 //! nothing is allocated after `init`. The quest package re-evaluates only the
 //! conditions that read a fact that changed this way.
+//!
+//! What is over once everyone has seen it, a `(moment)`, asks one thing more:
+//! who everyone is. A `Reader` that joins says how far it has read, and
+//! `readByAll` whether a fact's latest change has reached each of them.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
+const aegis = @import("aegis");
 const value = @import("value.zig");
 const FactId = value.FactId;
 
@@ -27,6 +32,13 @@ fn slot(t: u64) usize {
 /// One mark: the fact that changed, and for a fact kept per thing the key that did, where the store said.
 pub const Mark = struct { fact: FactId, key: ?value.Key = null };
 
+/// One of those a fact's latest change is to reach (`Changes.readByAll`): kept by whoever reads, where it stays until
+/// it leaves, and brought up by them to the stamp they have read to.
+pub const Reader = struct {
+    read: u64 = 0,
+    node: std.DoublyLinkedList.Node = .{},
+};
+
 pub const Changes = struct {
     stamps: []u64,
     /// By fact: the latest stamp when a restore last gave it its value.
@@ -34,6 +46,8 @@ pub const Changes = struct {
     clock: u64 = 0,
     /// The latest marks, the one at stamp `t` at `t % log_size`.
     log: []Mark,
+    /// The readers joined: whoever may read the stamps may join, and only the store marks.
+    readers: *std.DoublyLinkedList,
 
     pub fn init(gpa: std.mem.Allocator, facts: usize) error{OutOfMemory}!Changes {
         const stamps = try gpa.alloc(u64, facts);
@@ -42,10 +56,17 @@ pub const Changes = struct {
         const restored = try gpa.alloc(u64, facts);
         errdefer gpa.free(restored);
         @memset(restored, 0);
-        return .{ .stamps = stamps, .restored = restored, .log = try gpa.alloc(Mark, log_size) };
+        const log = try gpa.alloc(Mark, log_size);
+        errdefer gpa.free(log);
+        const readers = try gpa.create(std.DoublyLinkedList);
+        readers.* = .{};
+        return .{ .stamps = stamps, .restored = restored, .log = log, .readers = readers };
     }
 
+    /// Every reader has left by now: what watches a store is let go before it.
     pub fn deinit(c: *Changes, gpa: std.mem.Allocator) void {
+        aegis.assert.invariant(c.readers.first == null, "what watches a store is let go before the store");
+        gpa.destroy(c.readers);
         gpa.free(c.stamps);
         gpa.free(c.restored);
         gpa.free(c.log);
@@ -102,6 +123,26 @@ pub const Changes = struct {
 
     pub fn changedSince(c: *const Changes, fact: FactId, since: u64) bool {
         return c.stamps[fact.raw()] > since;
+    }
+
+    /// Counts `reader` among those a change is to reach, until it leaves.
+    pub fn join(c: *const Changes, reader: *Reader) void {
+        c.readers.append(&reader.node);
+    }
+
+    /// `reader`, which joined, is waited for no more.
+    pub fn leave(c: *const Changes, reader: *Reader) void {
+        c.readers.remove(&reader.node);
+    }
+
+    /// Whether every reader joined has read as far as `fact`'s latest change.
+    pub fn readByAll(c: *const Changes, fact: FactId) bool {
+        var at = c.readers.first;
+        while (at) |node| : (at = node.next) {
+            const reader: *const Reader = @fieldParentPtr("node", node); // safe: `join` takes a reader's node alone
+            if (c.changedSince(fact, reader.read)) return false;
+        }
+        return true;
     }
 };
 
@@ -164,6 +205,31 @@ test "the log gives the marks since a stamp, with their keys, while it holds the
     // too far behind, the reader asks the stamps
     for (0..log_size) |_| changes.mark(.fromRaw(1));
     try expect.equal(@as(?Changes.Marks, null), changes.marksSince(from));
+}
+
+test "a change has reached all once each reader joined has read as far, and one that left is not waited for" {
+    const gpa = std.testing.allocator;
+    var changes: Changes = try .init(gpa, 2);
+    defer changes.deinit(gpa);
+    const bell: FactId = .fromRaw(1);
+    var rules: Reader = .{};
+    changes.join(&rules);
+    defer changes.leave(&rules);
+    var quests: Reader = .{};
+    changes.join(&quests);
+    changes.mark(bell);
+    try std.testing.expect(!changes.readByAll(bell));
+    rules.read = changes.now();
+    try std.testing.expect(!changes.readByAll(bell));
+    quests.read = changes.now();
+    try std.testing.expect(changes.readByAll(bell));
+    // another change is anew to reach them both, and another fact's is not this one's
+    changes.mark(bell);
+    rules.read = changes.now();
+    changes.mark(.fromRaw(0));
+    try std.testing.expect(!changes.readByAll(bell));
+    changes.leave(&quests);
+    try std.testing.expect(changes.readByAll(bell));
 }
 
 test "a fact a restore put back is marked, and has not changed since until it is set again" {
