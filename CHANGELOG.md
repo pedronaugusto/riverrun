@@ -148,6 +148,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A role that is a `one of` is said by its value's name in a line, as any fact is; it was said as nothing.
 - A host with no tag schema has its own tags carried unchecked beside the packages it joins: a package's keys made each
   of the host's an error. `check.Schema.open` says so.
+- A quoted text in a condition holds any mark: `{ title = "Dr: Who" }`, `{ title = "a}b" }` and one with ` as ` in it
+  were read as if the mark were the row's.
 
 ## [0.1.1] - 2026-12-20
 

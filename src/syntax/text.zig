@@ -74,7 +74,7 @@ fn braced(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagn
             return error.Invalid;
         },
     };
-    if (std.mem.findScalar(u8, inner.text, ':')) |colon| {
+    if (colonIn(inner.text)) |colon| {
         if (alternativesOf(std.mem.trim(u8, inner.text[0..colon], " "))) |kind| {
             var options: std.ArrayList(ast.Text) = .empty;
             var start = colon + 1;
@@ -108,8 +108,8 @@ const Selection = union(enum) {
 // Where ` as ` opens a selection: before any `:` or `|`, outside braces; or where the first syntax's `->` did.
 fn selectionAt(inner: []const u8) ?Selection {
     var depth: usize = 0;
-    var i: usize = 0;
-    while (i < inner.len) : (i += width(inner, i)) switch (inner[i]) {
+    var marks: Marks = .{ .text = inner, .expression = true };
+    while (marks.next()) |i| switch (inner[i]) {
         '{' => depth += 1,
         '}' => depth -|= 1,
         ':', '|' => if (depth == 0) return null,
@@ -162,8 +162,8 @@ pub fn alternativesOf(word: []const u8) ?ast.Alternatives {
 // Where a `{` opens past `max_nesting`, escapes aside.
 fn tooDeep(text: []const u8) ?usize {
     var depth: usize = 0;
-    var i: usize = 0;
-    while (i < text.len) : (i += width(text, i)) switch (text[i]) {
+    var marks: Marks = .{ .text = text };
+    while (marks.next()) |i| switch (text[i]) {
         '{' => {
             depth += 1;
             if (depth > max_nesting) return i;
@@ -177,8 +177,8 @@ fn tooDeep(text: []const u8) ?usize {
 // Where the next `|` from `from` on parts words from words: one outside braces, escapes aside.
 fn barAfter(text: []const u8, from: usize) ?usize {
     var depth: usize = 0;
-    var i = from;
-    while (i < text.len) : (i += width(text, i)) switch (text[i]) {
+    var marks: Marks = .{ .text = text, .i = from };
+    while (marks.next()) |i| switch (text[i]) {
         '{' => depth += 1,
         '}' => depth -|= 1,
         '|' => if (depth == 0) return i,
@@ -186,6 +186,37 @@ fn barAfter(text: []const u8, from: usize) ?usize {
     };
     return null;
 }
+
+// The bytes of a row's words that may be marks, in order: all but those a `\` writes as themselves, and those of a
+// quoted text in what braces hold before their `:`, an expression. In words a `"` is a character like any other.
+const Marks = struct {
+    text: []const u8,
+    i: usize = 0,
+    /// Whether `i` stands in an expression: after a `{`, up to its `:` or its `}`.
+    expression: bool = false,
+
+    // Where the next one is.
+    fn next(m: *Marks) ?usize {
+        while (m.i < m.text.len) {
+            const at = m.i;
+            if (m.expression and m.text[at] == '"') if (std.mem.findScalarPos(u8, m.text, at + 1, '"')) |end| {
+                m.i = end + 1;
+                continue;
+            };
+            const n = width(m.text, at);
+            m.i += n;
+            if (n == 2) continue;
+            switch (m.text[at]) {
+                '{' => m.expression = true,
+                // braces stand only in words, so what a `}` goes back to is words
+                '}', ':' => m.expression = false,
+                else => {},
+            }
+            return at;
+        }
+        return null;
+    }
+};
 
 // How many bytes stand for the mark at `i`: two for one written with a `\` before it.
 fn width(text: []const u8, i: usize) usize {
@@ -196,23 +227,24 @@ fn width(text: []const u8, i: usize) usize {
 pub fn matching(text: []const u8, open: usize) ?usize {
     aegis.assert.invariant(text[open] == '{', "`open` is a `{`");
     var depth: usize = 0;
-    var i = open;
-    while (i < text.len) : (i += width(text, i)) {
-        switch (text[i]) {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if (depth == 0) return i;
-            },
-            else => {},
-        }
-    }
+    var marks: Marks = .{ .text = text, .i = open };
+    while (marks.next()) |i| switch (text[i]) {
+        '{' => depth += 1,
+        '}' => {
+            depth -= 1;
+            if (depth == 0) return i;
+        },
+        else => {},
+    };
     return null;
 }
 
-/// Whether the braces at `open` hold words chosen by a condition (`cond: …`) rather than a condition.
-pub fn choosesWords(text: []const u8, open: usize, close: usize) bool {
-    return std.mem.findScalar(u8, text[open + 1 .. close], ':') != null;
+/// Where the `:` is that ends the expression `inner`, what stands between braces, begins with: what is after it is
+/// words or flows. Null where all of it is an expression.
+pub fn colonIn(inner: []const u8) ?usize {
+    var marks: Marks = .{ .text = inner, .expression = true };
+    while (marks.next()) |i| if (inner[i] == ':') return i;
+    return null;
 }
 
 /// Whether `\` before `c` writes `c` itself.
@@ -278,6 +310,26 @@ test "words part at the `|` outside braces, and a mark written with a backslash 
     try std.testing.expectEqualStrings("{ a", options[0][0].kind.literal);
     const branches = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{n as one: \\{ a | other: b}", .at = 0 }))[0].kind.select.branches;
     try expect.equal(@as(usize, 2), branches.len);
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+}
+
+test "a quoted text in a condition holds any mark, and a quote among words is a character" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const row = "{ title = \"a } b: c\" } Hello.";
+    try expect.equal(@as(?usize, 21), matching(row, 0));
+    try expect.equal(@as(?usize, null), colonIn(row[1..21]));
+    const chosen = (try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{title = \"such as | this: \": yes | no}", .at = 0 }))[0].kind.choose;
+    try std.testing.expectEqualStrings("such as | this: ", chosen.cond.kind.binary.rhs.kind.string);
+    try std.testing.expectEqualStrings("yes", chosen.then[0].kind.literal);
+    try std.testing.expectEqualStrings("no", chosen.otherwise[0].kind.literal);
+    const said = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{met: A \" | {seq: B \" | C}} D \"", .at = 0 });
+    try std.testing.expectEqualStrings("A \"", said[0].kind.choose.then[0].kind.literal);
+    try expect.equal(@as(usize, 2), said[0].kind.choose.otherwise[0].kind.alternatives.options.len);
+    try std.testing.expectEqualStrings(" D \"", said[1].kind.literal);
     try expect.equal(@as(usize, 0), diags.list.items.len);
 }
 

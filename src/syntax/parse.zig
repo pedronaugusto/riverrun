@@ -948,7 +948,7 @@ const Reader = struct {
             };
             const braces = t.to(close + 1).span(r.file);
             if (isElse(t.text)) return .{ .cond = .{ .cond = .{ .span = t.span(r.file), .kind = .{ .boolean = true } }, .cond_span = braces, .body = try r.gated(under_row) } };
-            if (!text_mod.choosesWords(t.text, 0, close)) {
+            const colon = text_mod.colonIn(t.text[1..close]) orelse {
                 const cond = try expr.parse(r.arena, r.gpa, r.diags, r.file, t.cut(1, close).trim());
                 const rest = t.from(close + 1).trim();
                 if (rest.text.len == 0) return .{ .cond = .{ .cond = cond.*, .cond_span = braces, .body = try r.gated(under_row) } };
@@ -956,8 +956,8 @@ const Reader = struct {
                 const one = try r.arena.alloc(ast.Stmt, 1);
                 one[0] = try r.onRow(inner, under_row, depth);
                 return .{ .cond = .{ .cond = cond.*, .cond_span = braces, .body = one, .on_row = true } };
-            }
-            if (close == t.text.len - 1 and std.mem.find(u8, t.text, "->") != null) return r.leaf(l, under_row, .{ .flow_if = try r.flowIf(l, t.cut(1, close), braces) });
+            };
+            if (close == t.text.len - 1 and std.mem.findPos(u8, t.text, 1 + colon, "->") != null) return r.leaf(l, under_row, .{ .flow_if = try r.flowIf(l, t.cut(1, close), colon, braces) });
         }
         for (under_row.stmts) |child| if (child.kind != .effect) {
             try r.diags.add(r.gpa, child.span, .err, "only brackets can be indented under a line: its tags, and its effects, which happen when it is said", .{});
@@ -1073,7 +1073,7 @@ const Reader = struct {
                 try r.report(l, "`{{` is not closed", .{});
                 return error.Invalid;
             };
-            if (!text_mod.choosesWords(t.text, 0, close)) {
+            if (text_mod.colonIn(t.text[1..close]) == null) {
                 cond = (try expr.parse(r.arena, r.gpa, r.diags, r.file, t.cut(1, close).trim())).*;
                 cond_span = t.to(close + 1).span(r.file);
                 t = t.from(close + 1).trim();
@@ -1108,8 +1108,8 @@ const Reader = struct {
         return .{ .label = label, .label_span = label_span, .then = then };
     }
 
-    fn flowIf(r: *Reader, l: Line, inner: Placed, braces: source.Span) Fail!ast.FlowIf {
-        const colon = std.mem.findScalar(u8, inner.text, ':') orelse unreachable; // choosesWords said so
+    // `condition: flow | flow`, its `:` at `colon`.
+    fn flowIf(r: *Reader, l: Line, inner: Placed, colon: usize, braces: source.Span) Fail!ast.FlowIf {
         const bar = std.mem.findScalarPos(u8, inner.text, colon, '|') orelse {
             try r.report(l, "a flow chosen by a condition is `{{ condition: -> a | -> b }}`", .{});
             return error.Invalid;
@@ -1619,6 +1619,31 @@ test "an extern's parameters are one type alone, or each named" {
     try std.testing.expectEqualStrings("`ref of person, int` is more than one parameter: two or more are each named, `who: ref of person, coins: int`", d.message);
     try expect.equal(source.Place{ .line = 2, .col = 13 }, f.place(d.span));
     try expect.equal(@as(usize, 2), f.decls[0].kind.externs.len);
+}
+
+test "a quoted text in braces holds the marks a row is read by, in a condition, a choice's, a part's and a flow's" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river",
+        \\== a
+        \\{ title = "Dr: Who" } Hello.
+        \\* { title = "a}b" } Go.
+        \\{ title = "x: -> y": yes | no }
+        \\{ title = "a: b": -> end | -> end }
+        \\== b (pool)
+        \\= one   when { title = "a}: b" } Bark.
+    );
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+    const body = f.sections[0].body;
+    try std.testing.expectEqualStrings("Dr: Who", body[0].kind.cond.cond.kind.binary.rhs.kind.string);
+    try std.testing.expectEqualStrings("Hello.", body[0].kind.cond.body[0].kind.line.text[0].kind.literal);
+    try std.testing.expectEqualStrings("a}b", body[1].kind.choice.cond.?.kind.binary.rhs.kind.string);
+    try std.testing.expect(body[2].kind.line.text[0].kind == .choose);
+    try std.testing.expectEqualStrings("a: b", body[3].kind.flow_if.cond.kind.binary.rhs.kind.string);
+    try std.testing.expectEqualStrings("a}: b", f.sections[1].subsections[0].when.?.kind.binary.rhs.kind.string);
 }
 
 test "each mark design B refuses is reported where it is written, naming the form it means" {
