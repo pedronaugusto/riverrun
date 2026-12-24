@@ -388,10 +388,10 @@ test "a part that is called goes back with `<-`, and what its second call reache
         \\-> greet ->
         \\-> end
         \\= greet
-        \\* Ask the price.
+        \\  * Ask the price.
+        \\    <-
+        \\  Nothing more to say.
         \\  <-
-        \\Nothing more to say.
-        \\<-
     , .{});
     defer o.deinit();
     try expect.equal(@as(usize, 0), o.diags.list.items.len);
@@ -1010,9 +1010,9 @@ test "a section's part is not named as a module's section is, both being `name.n
         \\== kitchen
         \\-> kitchen.day
         \\= day
-        \\-> end
+        \\  -> end
         \\= night
-        \\-> end
+        \\  -> end
     );
     try expect.equal(@as(usize, 0), o.diags.list.items.len);
     o.checked = try check.run(std.testing.allocator, &o.diags, files, .{});
@@ -1352,7 +1352,7 @@ test "a fact a section kept per thing brings into the story is read for a key th
         fn declare(arena: std.mem.Allocator, s: *const syntax.ast.Section, files: []const syntax.ast.File) error{OutOfMemory}![]const check.Declared {
             const at = s.name.span;
             const moods = try arena.dupe(syntax.ast.Name, &.{ .{ .text = "calm", .span = at }, .{ .text = "angry", .span = at } });
-            const mood: check.Declared = .{ .fact = .{ .span = at, .name = .{ .text = "mood", .span = at }, .type = .int, .key = .{ .one_of = moods } } };
+            const mood: check.Declared = .{ .fact = .{ .span = at, .name = .{ .text = "mood", .span = at }, .type = .int, .key = .{ .one_of = moods }, .game = false } };
             return std.mem.concat(arena, check.Declared, &.{ try Quest.declare(arena, s, files), &.{mood} });
         }
     };
@@ -1366,7 +1366,7 @@ test "a fact a section kept per thing brings into the story is read for a key th
         \\  [mood += 1]
     , .{ .kinds = &.{kind} });
     defer o.deinit();
-    try o.has(.err, 5, 23, "`mood` is kept per one of calm, angry: read it for one, `mood(…)`");
+    try o.has(.err, 5, 24, "`mood` is kept per one of calm, angry: read it for one, `mood(…)`");
     try o.has(.err, 6, 4, "`mood` is kept per one of calm, angry: write it for one, `mood(…)`");
     try expect.equal(@as(usize, 2), o.diags.errors());
 }
