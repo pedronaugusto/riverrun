@@ -370,6 +370,17 @@ test "a way that runs off is placed at its last row, one error to a way, naming 
     try expect.equal(@as(usize, 1), o.diags.list.items.len);
 }
 
+test "a row that runs off is reported once: a condition with its words after it, and one that begins with a value" {
+    const off = "the scene `a` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere";
+    for ([_][]const u8{ "{ met } Go on.", "{coins} left." }) |last| {
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        var o = try checkOne(try arena.allocator().print("facts:\n  met: bool   (game)\n  coins: int   (game)\n== a\n{s}", .{last}), .{});
+        defer o.deinit();
+        try o.only(.err, 5, 1, off);
+    }
+}
+
 test "the flow goes past a choice point once every choice there is used up or closed, as the runtime does" {
     // every choice taken comes back: what follows is reached, and the scene can run off after the point
     var o = try checkOne(

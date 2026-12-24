@@ -345,8 +345,9 @@ const Ways = struct {
         return .{ .g = g, .from = try .initEmpty(g.c.arena, g.count) };
     }
 
+    // One way to a row: a condition's and that of what stands after it on its row end where the row does.
     fn add(w: *Ways, at: syntax.Span) Error!void {
-        for (w.ends.items) |e| if (e.file == at.file and e.start == at.start and e.end == at.end) return;
+        for (w.ends.items) |e| if (e.file == at.file and e.end == at.end) return;
         try w.ends.append(w.g.c.arena, at);
     }
 
@@ -435,6 +436,8 @@ const Ways = struct {
                 if (f.then.kind == .call or f.otherwise.kind == .call) try w.only(c.row(s.span)) else w.away();
             },
             .cond => |k| {
+                // a line that says a value first, and gates nothing
+                if (c.value_first.contains(s)) return w.only(c.row(s.span));
                 // gated, the block may not run; with `{ else }`, one of the two always does
                 const at = c.row(s.span);
                 var then = try w.branch(at);
