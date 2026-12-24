@@ -152,6 +152,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   were read as if the mark were the row's.
 - `*Run.`, `+Run.`, `-(ask)` and `=part`, with no space after the mark, are the choice, the label and the part they say,
   as the grammar has them; each was narration, said to the player. A choice with no words is refused.
+- A name that begins with a digit, `one of 1st, 2nd` or `2nd_visit: bool`, is read and written like any other; it could
+  be declared and nowhere used.
 
 ## [0.1.1] - 2026-12-20
 

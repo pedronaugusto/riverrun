@@ -194,9 +194,12 @@ const Parser = struct {
         if (std.ascii.isDigit(c) or (c == '-' and p.i + 1 < p.text.len and std.ascii.isDigit(p.text[p.i + 1]))) {
             var j = p.i + 1;
             while (j < p.text.len and std.ascii.isDigit(p.text[j])) j += 1;
-            const n = std.fmt.parseInt(i64, p.text[p.i..j], 10) catch return p.fail("`{s}` is not a number riverrun can hold", .{p.text[p.i..j]});
-            p.i = j;
-            return p.node(at, .{ .int = n });
+            // a word that only begins with digits is a name, `2nd`
+            if (c == '-' or j == p.text.len or !isWord(p.text[j])) {
+                const n = std.fmt.parseInt(i64, p.text[p.i..j], 10) catch return p.fail("`{s}` is not a number riverrun can hold", .{p.text[p.i..j]});
+                p.i = j;
+                return p.node(at, .{ .int = n });
+            }
         }
         const word = p.peekWord();
         if (word.len == 0 and c == '-') return p.fail("`-` stands between two values: a number may be written `-3`, and `0 - x` takes `x` from nothing", .{});
@@ -333,6 +336,16 @@ test "a number may be negative, and a minus stands between two values" {
     defer neg.diags.deinit(std.testing.allocator);
     try std.testing.expect(neg.expr == null);
     try std.testing.expect(std.mem.startsWith(u8, neg.diags.list.items[0].message, "`-` stands between two values"));
+}
+
+test "a word that begins with digits is a name, and digits alone a number" {
+    var r = try testParse("floor = 2nd and 1st_visit and days-3 = 12");
+    defer r.arena.deinit();
+    defer r.diags.deinit(std.testing.allocator);
+    const both = r.expr.?.kind.binary;
+    try std.testing.expectEqualStrings("2nd", both.lhs.kind.binary.lhs.kind.binary.rhs.kind.name);
+    try std.testing.expectEqualStrings("1st_visit", both.lhs.kind.binary.rhs.kind.name);
+    try expect.equal(@as(i64, 12), both.rhs.kind.binary.rhs.kind.int);
 }
 
 test "`*`, `/` and `%` are refused where they stand, naming the game as what computes them" {

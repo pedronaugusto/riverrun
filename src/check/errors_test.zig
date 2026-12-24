@@ -995,6 +995,22 @@ test "a section's own fact is named outside it where a module has the section's 
     try o.only(.err, 5, 3, "nothing is called `harbour.lost`: no fact or constant");
 }
 
+test "a name may begin with a digit: a fact, a value and a set's item are read and written by it" {
+    var o = try checkOne(
+        \\facts:
+        \\  floor: one of 1st, 2nd, 1969
+        \\  2nd_visit: bool
+        \\  been: set of 1st, 2nd
+        \\== a
+        \\[floor = 2nd] [2nd_visit = true] [been += 1st]
+        \\{ floor = 2nd and 2nd_visit and been has 1st } Upstairs.
+        \\[floor = 1969] [floor = 1st]
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+}
+
 test "an int changes by an int; a set by one of its items" {
     var o = try checkOne(
         \\facts:
