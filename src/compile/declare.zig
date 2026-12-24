@@ -101,8 +101,6 @@ pub fn escaped(c: *Compiler, words: []const u8) Error![]const u8 {
     return Compiler.escaped(c.arena, words);
 }
 
-// Whether a visit count is kept: always, but for a registered kind's section or part nothing reads `seen` of,
-// which its package runs and no session counts.
 // Where an enumeration is written: the type of the first fact or extern that declares it.
 fn enumAt(c: *const Compiler, i: usize) @import("../syntax.zig").Span {
     const k = c.checked;
@@ -134,6 +132,8 @@ fn visitAt(c: *const Compiler, v: sym.Visit) @import("../syntax.zig").Span {
     };
 }
 
+// Whether a visit count is kept: always, but for a registered kind's section or part nothing reads `seen` of,
+// which its package runs and no session counts.
 fn kept(c: *const Compiler, v: sym.Visit) bool {
     if (v.read) return true;
     const s = switch (v.of) {
