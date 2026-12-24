@@ -370,6 +370,20 @@ test "two modules may each have a speaker of one name, each with its own words" 
     }
 }
 
+test "an extra is shown as it is written, whatever case its lines name it in" {
+    const t = try Told.init(gpa, &.{
+        \\extras: Old Marta
+        \\== start
+        \\OLD MARTA: Evening.
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("start"));
+    const step = try t.session.next(.fromRaw(0));
+    try std.testing.expectEqualStrings("Old Marta", (try t.session.speaker(t.arena.allocator(), step.line.speaker.?)).?);
+    try t.end();
+}
+
 test "two modules may each have a section of one name with the same line, untagged" {
     const t = try Told.init(gpa, &.{
         \\module harbour
