@@ -247,12 +247,9 @@ section: ?story.SectionId = null,
 part: ?story.SectionId = null,
 /// Sections a package said the game tells now (a scheduled scene come due), in order.
 due: std.ArrayList(story.SectionId) = .empty,
-/// The scenes that came due and were told into the flow one under another, in the order told, and how many of them
-/// the flow has come to: one that ends the story leaves the rest still to tell.
-stacked: std.ArrayList(story.SectionId) = .empty,
-entered: usize = 0,
-/// The section or part of the step told last, which `entered` counts the next due scene's start by.
-told_in: ?story.SectionId = null,
+/// What each interruption the flow is within goes back to, the innermost last: a scene that came due and is still to
+/// be told, or null for what was begun before it. One that ends the story leaves those scenes still to tell.
+stacked: std.ArrayList(?story.SectionId) = .empty,
 /// Steps taken since the last input, and the sections their lines were told in, with how often.
 steps: u32 = 0,
 stretch: std.ArrayList(struct { section: story.SectionId, lines: u32 }) = .empty,
@@ -480,7 +477,6 @@ fn begin(p: *Play) GiveError!void {
     p.part = null;
     p.due.clearRetainingCapacity();
     p.stacked.clearRetainingCapacity();
-    p.entered = 0;
     p.steps = 0;
     p.rounds = 0;
     p.stretch.clearRetainingCapacity();
@@ -631,15 +627,6 @@ fn advance(p: *Play) Failure!void {
     const step = p.session.next(flow);
     p.walking = false;
     const taken = try step;
-    // the flow came to the next of the scenes due together: its first step told
-    if (p.entered < p.stacked.items.len and taken != .end) if (try p.session.told(flow)) |node| if (p.session.places.where(&p.loaded.story, node)) |w| {
-        const here = w.part orelse w.section;
-        const next_due = p.stacked.items[p.entered];
-        if (here.eql(next_due) or w.section.eql(next_due)) {
-            if (p.told_in == null or !p.told_in.?.eql(here)) p.entered += 1;
-        }
-        p.told_in = here;
-    };
     switch (taken) {
         .line => |said| {
             // kept past the flow's next step, as every event is until the next input
@@ -678,10 +665,9 @@ fn advance(p: *Play) Failure!void {
         .end => {
             try p.flush();
             // a scene that came due ended the story: the scenes due with it that it came before still come up
-            if (p.entered < p.stacked.items.len) {
-                try p.due.appendSlice(p.gpa, p.stacked.items[p.entered..]);
-                p.stacked.clearRetainingCapacity();
-                p.entered = 0;
+            var left = p.stacked.items[0..try p.session.interruptions(flow)];
+            while (left.len > 0) : (left.len -= 1) if (left[left.len - 1]) |scene| try p.due.append(p.gpa, scene);
+            if (p.due.items.len > 0) {
                 try p.push(.end);
                 p.waiting = .end;
                 return p.tellDue();
@@ -859,23 +845,26 @@ fn tell(p: *Play, package: []const u8, told: *const Running.Told) Failure!void {
 // goes back to where the flow was, the first due told first; started anew where the flow has ended.
 fn tellDue(p: *Play) Failure!void {
     if (p.due.items.len == 0 or p.waiting == .outcome or p.waiting == .stopped) return;
+    try p.stacked.ensureUnusedCapacity(p.gpa, p.due.items.len);
     var i = p.due.items.len;
+    // what the next interruption goes back to: what the flow has begun, then each scene in its turn
+    var under: ?story.SectionId = null;
     if (p.waiting == .end) {
         // the last is started, and each before it interrupts it, so the first is told first
         i -= 1;
         try p.session.start(flow, p.due.items[i]);
-        p.waiting = null;
-        while (i > 0) : (i -= 1) try p.session.interrupt(flow, p.due.items[i - 1]);
-    } else {
-        while (i > 0) : (i -= 1) try p.session.interrupt(flow, p.due.items[i - 1]);
-        p.waiting = null;
-        p.choosing = &.{};
+        under = p.due.items[i];
     }
-    // each comes up when the one before it goes back, those due before that the flow has not come to after them;
-    // one that ends the story leaves the rest to `advance`
-    try p.stacked.replaceRange(p.gpa, 0, p.entered, p.due.items);
-    p.entered = 0;
-    p.told_in = null;
+    p.waiting = null;
+    p.choosing = &.{};
+    // the flow has gone back from the rest
+    p.stacked.shrinkRetainingCapacity(try p.session.interruptions(flow));
+    // each comes up when the one before it goes back; one that ends the story leaves the rest to `advance`
+    while (i > 0) : (i -= 1) {
+        try p.session.interrupt(flow, p.due.items[i - 1]);
+        p.stacked.appendAssumeCapacity(under);
+        under = p.due.items[i - 1];
+    }
     p.due.clearRetainingCapacity();
 }
 

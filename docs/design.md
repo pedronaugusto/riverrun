@@ -790,7 +790,7 @@ Session.init(gpa, story, strings, store, host, options)
 start(flow, section) · next(flow) → line | choices | effects | action | end · held(flow) → line
 choose(flow, i) · outcome(flow, value) · interrupt(flow, section) · stop(flow)
 metAt(flow) → what an error was met at · toldEffects(flow) → where the step's effects are written
-endedIn(flow) → the section it ended in
+endedIn(flow) → the section it ended in · interruptions(flow) → how many it has yet to go back from
 saveCursors() → bytes · restoreCursors(bytes) → report      (facts: snapshot and restore per scope)
 ```
 

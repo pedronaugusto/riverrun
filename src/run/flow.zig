@@ -25,6 +25,8 @@ pub const Frame = struct {
     /// The section or part a call or an interruption was made in, which the flow is in again once it is handed
     /// back; null where cursors restored it.
     from: ?story.SectionId = null,
+    /// Pushed by an interruption: `back` is where the flow was interrupted. False where cursors restored it.
+    interrupted: bool = false,
 
     pub const Pool = struct {
         section: story.SectionId,
@@ -63,6 +65,8 @@ pub const Flow = struct {
     in: ?story.SectionId = null,
     /// Within an effects step, the next effect to emit.
     effect_at: u32 = 0,
+    /// Once ended, the interruptions it ended within, by `-> end`: how many places it did not go back to.
+    ended_within: u8 = 0,
     depth: u8 = 0,
     frames: [story.max_call_depth]Frame = undefined,
     pending: Pending = .none,
@@ -83,11 +87,19 @@ pub const Flow = struct {
         f.at = null;
         f.in = null;
         f.effect_at = 0;
+        f.ended_within = 0;
         f.depth = 0;
         f.pending = .none;
         f.hand = null;
         f.told = null;
         f.told_effects = .empty;
         f.met = null;
+    }
+
+    /// The frames an interruption pushed that the flow is within.
+    pub fn interruptions(f: *const Flow) u8 {
+        var n: u8 = 0;
+        for (f.frames[0..f.depth]) |*frame| n += @intFromBool(frame.interrupted);
+        return n;
     }
 };

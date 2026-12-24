@@ -33,6 +33,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   fail.
 - `Watch.more`: whether the budget stopped the last `evaluate` before a condition it was to evaluate, which a budget of
   exactly as many does not.
+- `Session.interruptions`: how many places a flow was interrupted at and has yet to go back to, or ended without
+  going back to, for a host that tells several scenes one under another.
 - `Watch.evaluateToo`: a condition the budget left, evaluated in the step all the same, for a client that acts on
   several together.
 - `Session.endedIn`: the section a flow ended in, for a host whose mechanic goes on from there; one whose last step is
@@ -126,6 +128,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   refused.
 - `Play.init` that runs out of memory frees what it made and leaves the loaded story without it.
 - `:set greet("Smith, J") = 3` answers a query whose words hold a comma.
+- `riverrun play` tells a scene that comes due several times in one move that often, and one that says nothing, or
+  goes straight on to another section, once: each was told again after the story's end, the second until the play
+  stopped as one that goes round (`Endless`).
 - Rules with a budget fire what they would with none: a rules section is evaluated whole in one step, where one split
   between two fired a rule in each. A budget of 0 evaluates one condition a step, as 1 does; it evaluated none, ever.
 - `Rules.settle` with a budget goes on until no marked rule is left to evaluate, where it ended at the first step that

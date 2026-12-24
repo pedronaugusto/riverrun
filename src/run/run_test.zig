@@ -389,6 +389,39 @@ test "a call or an interruption that fails leaves the flow where it was, and not
     try t.expectEnd(0);
 }
 
+test "a flow says how many interruptions it has yet to go back from, and how many it ended within" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const silent = try testing.scene(&b, "silent");
+    b.enter(silent, try b.node(.{ .step = .ret }));
+    const over = try testing.scene(&b, "over");
+    b.enter(over, try b.node(.{ .step = .end }));
+    const calling = try testing.scene(&b, "calls");
+    b.enter(calling, try b.node(.{ .step = .{ .call = .{ .section = silent, .next = try say(&b, "called", "Called.", null) } } }));
+    const talk = try testing.scene(&b, "talk");
+    b.enter(talk, try say(&b, "a", "A.", null));
+    const t = try Told.plain(gpa, try testing.finish(&b, gpa));
+    defer t.deinit();
+    const s = &t.session;
+    const flow: Session.FlowId = .fromRaw(0);
+    try s.start(flow, t.section("talk"));
+    try expect.equal(@as(u8, 0), try s.interruptions(flow));
+    // `silent` first, then `calls`, then where the flow was
+    try s.interrupt(flow, t.section("calls"));
+    try s.interrupt(flow, t.section("silent"));
+    try expect.equal(@as(u8, 2), try s.interruptions(flow));
+    try t.expectLine(0, "Called.");
+    try expect.equal(@as(u8, 1), try s.interruptions(flow));
+    try t.expectLine(0, "A.");
+    try expect.equal(@as(u8, 0), try s.interruptions(flow));
+    try t.expectEnd(0);
+    try expect.equal(@as(u8, 0), try s.interruptions(flow));
+    try s.start(flow, t.section("talk"));
+    try s.interrupt(flow, t.section("over"));
+    try t.expectEnd(0);
+    try expect.equal(@as(u8, 1), try s.interruptions(flow));
+}
+
 test "a flow ends in the section it ran out of: where it called or was interrupted, not what it called" {
     const t = try Told.plain(gpa, try calls());
     defer t.deinit();

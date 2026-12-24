@@ -1108,6 +1108,8 @@ const Bell = struct {
             try told.say(.{ .what = "due", .name = "bell", .words = &.{"Ding."}, .section = st.story.sectionNamed("bell") });
             // a second scene due in the same move, where the story has one
             if (st.story.sectionNamed("horn")) |horn| try told.say(.{ .what = "due", .name = "horn", .section = horn });
+            // and one that comes due three times over in it
+            if (st.story.sectionNamed("toll")) |toll| for (0..3) |_| try told.say(.{ .what = "due", .name = "toll", .section = toll });
         } else if (st.story.sectionNamed("gong")) |gong| {
             // and one at each move after it
             try told.say(.{ .what = "due", .name = "gong", .section = gong });
@@ -1184,6 +1186,79 @@ test "scenes due in the same move are each told in turn, though the first ends t
         \\-> end
         \\== horn
         \\A horn, far off.
+        \\-> end
+        \\
+    );
+}
+
+test "a scene due several times in a move is told as often, and one that says nothing is over once it is told" {
+    try expectPlayed(bell,
+        \\facts:
+        \\  hour: int   (clock)
+        \\  met: bool   (game)
+        \\== a
+        \\* Leave.
+        \\  -> end
+        \\== bell
+        \\{ met } Ding.
+        \\<-
+        \\== toll
+        \\A toll.
+        \\<-
+    , &.{ ":wait 4", "1" }, .ended,
+        \\! hung bell
+        \\== a
+        \\* 1 Leave.
+        \\> :wait 4
+        \\! due bell
+        \\  Ding.
+        \\! due toll
+        \\! due toll
+        \\! due toll
+        \\== toll
+        \\A toll.
+        \\A toll.
+        \\A toll.
+        \\== a
+        \\* 1 Leave.
+        \\> 1
+        \\-> end
+        \\
+    );
+}
+
+test "each telling of a scene left when one ends the story is told, and no more" {
+    try expectPlayed(bell,
+        \\facts:
+        \\  hour: int   (clock)
+        \\== a
+        \\* Wait.
+        \\  -> end
+        \\== bell
+        \\-> over
+        \\== over
+        \\The day is over.
+        \\-> end
+        \\== toll
+        \\A toll.
+        \\<-
+    , &.{":wait 4"}, .ended,
+        \\! hung bell
+        \\== a
+        \\* 1 Wait.
+        \\> :wait 4
+        \\! due bell
+        \\  Ding.
+        \\! due toll
+        \\! due toll
+        \\! due toll
+        \\== over
+        \\The day is over.
+        \\-> end
+        \\== toll
+        \\A toll.
+        \\A toll.
+        \\A toll.
         \\-> end
         \\
     );

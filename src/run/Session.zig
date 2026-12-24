@@ -153,8 +153,8 @@ pub fn interrupt(s: *Session, id: FlowId, section: story_.SectionId) Error!void 
     f.met = null;
     // a flow that has ended has nowhere to go back to
     try s.enter(f, section, if (f.ended) null else switch (f.pending) {
-        .choices => |p| .{ .back = p.node, .from = f.in },
-        else => .{ .back = f.at, .effect_at = f.effect_at, .from = f.in },
+        .choices => |p| .{ .back = p.node, .from = f.in, .interrupted = true },
+        else => .{ .back = f.at, .effect_at = f.effect_at, .from = f.in, .interrupted = true },
     });
     f.ended = false;
     f.pending = .none;
@@ -179,6 +179,7 @@ pub fn next(s: *Session, id: FlowId) Error!Step {
         const at = f.at orelse {
             if (try s.handBack(f)) continue;
             f.ended = true;
+            f.ended_within = 0;
             f.told = null;
             return .end;
         };
@@ -245,6 +246,15 @@ pub fn cursor(s: *Session, id: FlowId) Error!?story_.NodeId {
 pub fn endedIn(s: *Session, id: FlowId) Error!?story_.SectionId {
     const f = try s.flowAt(id);
     return if (f.ended) f.in else null;
+}
+
+/// How many places `flow` was interrupted at and has yet to go back to; once it has ended, how many it ended without
+/// going back to, which only `-> end` leaves. For a host that interrupts a flow with several scenes, one to go back
+/// to another: which of them the flow has come to, though one said nothing. Interruptions a flow was within when its
+/// cursors were saved are not counted once they are restored.
+pub fn interruptions(s: *Session, id: FlowId) Error!u8 {
+    const f = try s.flowAt(id);
+    return if (f.ended) f.ended_within else f.interruptions();
 }
 
 /// The step `next` last handed over (a line, choices, effects or an action): where what the host does with it is
@@ -348,6 +358,7 @@ fn walk(s: *Session, f: *Flow, at: NodeId) Error!?Step {
         .ret => f.at = null,
         .end => {
             f.at = null;
+            f.ended_within = f.interruptions();
             f.depth = 0;
             f.ended = true;
             return .end;
