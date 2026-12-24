@@ -1870,3 +1870,45 @@ test "rules that keep asking the game an outcome that sets them off again are st
     try expect.equal(Play.Waiting.stopped, p.waitingFor().?);
     try std.testing.expect(given < 100);
 }
+
+test "an input refused among rounds of rules counts none anew, so a play that goes back takes what it took" {
+    var m, var out = try Manuscript.build(gpa, &.{.{ .path = "story.river", .text =
+        \\facts:
+        \\  r: bool
+        \\  hour: int   (clock)
+        \\extern:
+        \\  pay() -> bool (action)
+        \\== a
+        \\{ hour > 0 } Late.
+        \\Hello.
+        \\-> end
+        \\== loop (rules)
+        \\= unset  when { not r }
+        \\  [r = true]
+        \\= ask    when { r }
+        \\  [r = pay()]
+    }}, plain, .development);
+    defer m.deinit();
+    defer if (out) |*o| o.deinit(gpa);
+    var loaded: walk.Loaded = undefined;
+    try loaded.init(gpa, out.?.graph, out.?.words);
+    defer loaded.deinit();
+    var given: [2]usize = @splat(0);
+    for (&given, [_]bool{ false, true }) |*n, refuses| {
+        var p: Play = undefined;
+        try p.init(gpa, &loaded, .{ .start = loaded.story.sectionNamed("a").? });
+        defer p.deinit();
+        while (n.* < 1000) : (n.* += 1) {
+            while (try p.next()) |_| {}
+            if (p.waitingFor().? != .outcome) break;
+            if (refuses and n.* == 20) try expect.failure(error.Refused, p.give(.{ .advance = .{ .clock = loaded.story.factNamed("hour").?, .by = 1 } }));
+            try p.give(.{ .outcome = .{ .value = .{ .boolean = false } } });
+        }
+        try expect.equal(Play.Waiting.stopped, p.waitingFor().?);
+        try std.testing.expect(try p.back());
+        while (try p.next()) |_| {}
+        try expect.equal(Play.Waiting.outcome, p.waitingFor().?);
+    }
+    try std.testing.expect(given[0] > 20 and given[0] < 1000);
+    try expect.equal(given[0], given[1]);
+}

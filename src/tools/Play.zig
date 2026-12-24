@@ -404,9 +404,14 @@ pub fn inputs(p: *const Play) []const Input {
 /// clock that is not the player's to move, a command its package refuses, anything once the story stopped).
 pub fn give(p: *Play, input: Input) GiveError!void {
     const stood_in = p.stand_ins.items.len;
+    const rounds = p.rounds;
     p.take(input) catch |e| {
-        // nothing taken names what a refused input did
-        if (e == error.Refused) p.stand_ins.shrinkRetainingCapacity(stood_in);
+        // a refused input leaves the play as it was: nothing taken names what it did, and the rounds go on from
+        // where they stood
+        if (e == error.Refused) {
+            p.stand_ins.shrinkRetainingCapacity(stood_in);
+            p.rounds = rounds;
+        }
         return e;
     };
     try p.log.append(p.gpa, try p.keep(input));
@@ -1286,6 +1291,7 @@ fn standIn(p: *Play, kind: []const u8, name: []const u8) error{OutOfMemory}!u64 
     try p.stand_ins.append(p.gpa, .{ .kind = try a.dupe(u8, kind), .name = try a.dupe(u8, name), .handle = h });
     return h;
 }
+
 /// The name of a thing of `kind` by its handle: the story's id for it, or the name a stand-in was given.
 pub fn thingName(p: *const Play, kind: []const u8, h: u64) ?[]const u8 {
     if (p.loaded.thingName(kind, h)) |n| return n;
