@@ -350,6 +350,10 @@ const Reader = struct {
                 try r.report(l, "`{s}` is not a name: a fact's name is letters, digits and `_`", .{n.text});
                 continue;
             }
+            if (isNumber(n.text)) {
+                try r.report(l, "`{s}` is a number wherever it is read: a fact's name has a letter or `_` among its digits", .{n.text});
+                continue;
+            }
             const bounds = if (segments.items.len > 1) null else r.boundsOf(l, last) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Invalid => continue,
@@ -464,6 +468,10 @@ const Reader = struct {
                 try r.report(l, "`{s}` is not a name: a constant's name is letters, digits and `_`", .{n.text});
                 continue;
             }
+            if (isNumber(n.text)) {
+                try r.report(l, "`{s}` is a number wherever it is read: a constant's name has a letter or `_` among its digits", .{n.text});
+                continue;
+            }
             const value = expr.parse(r.arena, r.gpa, r.diags, r.file, l.text.from(eq + 1).trim()) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Invalid => continue,
@@ -514,6 +522,10 @@ const Reader = struct {
         const n = t.to(open).trim();
         if (!isName(n.text)) {
             try r.report(l, "`{s}` is not a name: an extern's name is letters, digits and `_`, then its parameters", .{n.text});
+            return error.Invalid;
+        }
+        if (isNumber(n.text)) {
+            try r.report(l, "`{s}` is a number wherever it is read: an extern's name has a letter or `_` among its digits", .{n.text});
             return error.Invalid;
         }
         var e: ast.Extern = .{ .span = l.span(r.file), .name = r.name(n), .params = ps, .returns = returns, .returns_span = returns_span };
@@ -1309,6 +1321,13 @@ fn isQualified(s: []const u8) bool {
 fn isName(s: []const u8) bool {
     if (s.len == 0) return false;
     for (s) |c| if (!expr.isWord(c)) return false;
+    return true;
+}
+
+// A name's characters, digits alone: a value of a list may be one, `one of 1969, 1985`, and an expression reads it as
+// a number where no value is asked for.
+fn isNumber(s: []const u8) bool {
+    for (s) |c| if (!std.ascii.isDigit(c)) return false;
     return true;
 }
 

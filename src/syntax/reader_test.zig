@@ -420,6 +420,9 @@ test "every name a story declares is a name: a fact's, a scope's, a constant's, 
         .{ .text = "cast:\n  $$ \"X\"\n", .message = "`$$` is not a name: a cast entry's id is letters, digits and `_`" },
         .{ .text = "extern:\n  (int)\n", .message = "`` is not a name: an extern's name is letters, digits and `_`, then its parameters" },
         .{ .text = "facts:\n  m: one of ,\n", .message = "`one of` lists its values, separated by commas: `one of calm, angry`" },
+        .{ .text = "facts:\n  12: bool\n", .message = "`12` is a number wherever it is read: a fact's name has a letter or `_` among its digits" },
+        .{ .text = "const:\n  12 = 3\n", .message = "`12` is a number wherever it is read: a constant's name has a letter or `_` among its digits" },
+        .{ .text = "extern:\n  12(int)\n", .message = "`12` is a number wherever it is read: an extern's name has a letter or `_` among its digits" },
         .{ .text = "facts:\n  m: set of a b, c\n", .message = "`a b` is not a name: a value is letters, digits and `_`" },
     };
     for (cases) |case| {

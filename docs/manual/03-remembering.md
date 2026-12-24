@@ -61,8 +61,8 @@ and what kind of value it holds.
   sets before the story asks. A story that needs "not yet" lists a word for it, first.
 - `set of …`: none, some or all of the words listed. [Chapter 4](04-telling-the-game.md) puts things in one.
 
-A fact's name, and each word of a list, is letters, digits and `_`. Every file of a story sees every fact it
-declares.
+A fact's name, and each word of a list, is letters, digits and `_`; a word may be digits alone, a year, and a fact's
+name may not. Every file of a story sees every fact it declares.
 
 `(game)` after a fact says the game writes it and the story only reads it. Here the game knows the weather and how
 much the player carries; the story asks, and never sets either. A fact without `(game)` is the story's own.
