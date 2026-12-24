@@ -176,7 +176,7 @@ pub fn enumeration(s: *const story.Story, r: Range) ?story.EnumId {
     if (r.len == 0) return null;
     const t = s.term(r.start + r.len - 1);
     return switch (t.op) {
-        .fact, .keyed => s.fact(.fromRaw(@intCast(t.arg))).enumeration, // safe: validated to a fact id
+        .fact, .keyed, .role => s.fact(.fromRaw(@intCast(t.arg))).enumeration, // safe: validated to a fact id
         .item => .fromRaw(t.itemEnum()),
         .query => if (s.externFn(.fromRaw(@intCast(t.arg))).returns) |ret| ret.enumeration else null, // safe: validated to an extern id
         else => null,

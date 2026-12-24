@@ -145,6 +145,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A part that is called, `-> greet ->`, goes back with `<-` and is reached again after its choices are used up, with
   no warning that nothing calls it or reaches what follows them.
 - A row that runs off its end with a condition or a value before its words is reported once.
+- A role that is a `one of` is said by its value's name in a line, as any fact is; it was said as nothing.
 
 ## [0.1.1] - 2026-12-20
 

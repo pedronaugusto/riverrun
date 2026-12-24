@@ -150,6 +150,23 @@ test "a line's effects are handed over with it and applied only by the host" {
     try t.expectEnd(0);
 }
 
+test "a role that is a `one of` is said by its value's name, as any fact is" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const life = try b.scope("life");
+    const sides = try b.enumeration(&.{ "north", "south" });
+    const side = try b.fact(.{ .name = "side", .scope = life, .kind = .one_of, .enumeration = sides, .role = .game });
+    const ride = try testing.scene(&b, "ride");
+    const said = try b.text(try b.line("ride.for", "You ride for the {0}."), &.{.{ .kind = .value, .expr = try b.expr(&.{.of(.role, side.raw())}) }});
+    b.enter(ride, try b.node(.{ .step = .{ .line = .{ .text = said } } }));
+    const t = try Told.plain(gpa, try testing.finish(&b, gpa));
+    defer t.deinit();
+    try t.memory.set(t.fact("side"), .{ .one_of = 1 });
+    try t.session.start(.fromRaw(0), t.section("ride"));
+    try t.expectLine(0, "You ride for the south.");
+    try t.expectEnd(0);
+}
+
 test "an int's change is handed over with its amount worked out" {
     var b: Builder = try .init(gpa);
     defer b.deinit();
