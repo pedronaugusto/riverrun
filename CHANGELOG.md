@@ -159,6 +159,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Three things a story may not hold are refused where they are written, saying what to change: `facts (story):`, whose
   scope is riverrun's own; more than 32 options in one `{shuffle: …}`; and a section's part named as a module's section
   is, `kitchen.day`. The compiler refused each as a fault of riverrun's.
+- `Host.resolve` refuses a thing a resolver answers with the handle 0, which is no thing, as one the host does not know:
+  it was taken, and that thing then equalled nothing.
 
 ## [0.1.1] - 2026-12-20
 

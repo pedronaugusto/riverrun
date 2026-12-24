@@ -922,6 +922,24 @@ test "the things a story names are resolved to the host's handles once, at load"
     try expect.equal(@as(u64, 0xBEEF), host.refs[0]);
 }
 
+test "a handle of 0 is no thing, so a host that answers with it knows none by that id" {
+    var host: run_host.Host = .none;
+    defer host.deinit();
+    const Places = struct {
+        fn resolve(_: ?*anyopaque, _: []const u8, id: []const u8) ?u64 {
+            return for ([_][]const u8{ "wolf", "bear" }, 0..) |name, i| {
+                if (std.mem.eql(u8, name, id)) break i;
+            } else null;
+        }
+    };
+    var problems: std.ArrayList(run_host.Problem) = .empty;
+    defer problems.deinit(gpa);
+    const resolver: run_host.Resolver = .{ .user = null, .resolve = Places.resolve };
+    try expect.failure(error.UnknownRef, host.resolve(gpa, &.{ .{ .kind = "beast", .id = "bear" }, .{ .kind = "beast", .id = "wolf" } }, resolver, &problems));
+    try expect.equal(@as(usize, 1), problems.items.len);
+    try std.testing.expectEqualStrings("wolf", problems.items[0].name);
+}
+
 test "a bound host holds its things' handles by the allocator it was bound with" {
     var lives: testing.Lives = .{};
     const t = try Told.init(gpa, try kitchen(), &lives, testing.Lives.impls);

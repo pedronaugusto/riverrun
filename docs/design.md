@@ -398,7 +398,7 @@ A conversation with several speakers needs no construct of its own:
   nearer end and reports it. Honor, karma, approval, reputation.
 - **Types:** `bool`, `int`, `one of …`, `set of …`, text (only for names the player types), and `ref of kind`,
   the host's handle for one of its things. A story names things by stable text ids, resolved to handles once at
-  load; a snapshot saves a named thing by its id, so a host may renumber its handles, and any other ref by its
+  load, never to 0, which is no thing; a snapshot saves a named thing by its id, so a host may renumber its handles, and any other ref by its
   handle, which must then be lasting.
 - **Scopes** are named by the story and stored by the host; riverrun keeps them apart. A game that replays lives
   might save `life` per life and keep `player` across them; riverrun knows neither name.

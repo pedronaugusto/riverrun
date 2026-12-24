@@ -30,10 +30,10 @@ pub const QueryError = error{
     QueryFailed,
 };
 
-/// Whose facts a call is about, and where it was asked.
 /// The flow a context names when no flow made the call: a rule's, a watched condition's.
 pub const no_flow: u8 = std.math.maxInt(u8);
 
+/// Whose facts a call is about, and where it was asked.
 pub const Context = struct {
     /// The flow the call came from, by its place in the session, or `no_flow`.
     flow: u8,
@@ -75,7 +75,8 @@ pub const BindError = error{
 /// A host's thing, as a story names it: its kind and its text id.
 pub const RefName = struct { kind: []const u8, id: []const u8 };
 
-/// The host's handle for a thing, or null if it knows none by that id.
+/// The host's handle for a thing, or null if it knows none by that id. A handle is never 0, `facts.Value.no_ref`,
+/// which is no thing: one answered so is refused as one the host does not know.
 pub const Resolver = struct {
     user: ?*anyopaque,
     resolve: *const fn (user: ?*anyopaque, kind: []const u8, id: []const u8) ?u64,
@@ -157,11 +158,10 @@ pub const Host = struct {
         errdefer owner.free(refs);
         var unknown = false;
         for (refs, names) |*r, n| {
-            r.* = resolver.resolve(resolver.user, n.kind, n.id) orelse blk: {
-                unknown = true;
-                try note(gpa, problems, n.id, .unknown_ref);
-                break :blk 0;
-            };
+            r.* = resolver.resolve(resolver.user, n.kind, n.id) orelse Value.no_ref;
+            if (r.* != Value.no_ref) continue;
+            unknown = true;
+            try note(gpa, problems, n.id, .unknown_ref);
         }
         if (unknown) return error.UnknownRef;
         if (h.gpa != null) owner.free(h.refs);
