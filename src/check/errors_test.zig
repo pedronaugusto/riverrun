@@ -381,6 +381,22 @@ test "a row that runs off is reported once: a condition with its words after it,
     }
 }
 
+test "a part that is called goes back with `<-`, and what its second call reaches is reached" {
+    var o = try checkOne(
+        \\== market
+        \\-> greet ->
+        \\-> greet ->
+        \\-> end
+        \\= greet
+        \\* Ask the price.
+        \\  <-
+        \\Nothing more to say.
+        \\<-
+    , .{});
+    defer o.deinit();
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+}
+
 test "the flow goes past a choice point once every choice there is used up or closed, as the runtime does" {
     // every choice taken comes back: what follows is reached, and the scene can run off after the point
     var o = try checkOne(

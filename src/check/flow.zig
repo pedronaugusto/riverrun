@@ -61,6 +61,8 @@ fn go(c: *Checker, scope: exprs.Scope, n: *const ast.Name, how: enum { jump, cal
             if (s.kind == .pool) return c.err(n.span, "`{s}` is a candidate of the pool `{s}`, which picks it", .{ n.text, s.name });
             if (s.kind == .rules) return c.err(n.span, "`{s}` is a rule of `{s}`: it fires when its condition becomes true, and nothing goes to it", .{ n.text, s.name });
             s.parts[p.index].reached = true;
+            // the section is called at one of its parts, and `<-` there goes back
+            if (how == .call) s.called = true;
         },
         .section => |id| {
             const s = c.section(id);

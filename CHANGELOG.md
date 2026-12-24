@@ -126,6 +126,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   given, and lists one in a warning's place past 1,024. Such a story was compiled, or stopped the compiler.
 - Narration that begins with a value is spaced as it is written, `{name(to)}'s parcel`, where a space always followed
   the value; and it may begin with several, `{first} {last} came in.`, which was refused as a condition.
+- A part that is called, `-> greet ->`, goes back with `<-` and is reached again after its choices are used up, with
+  no warning that nothing calls it or reaches what follows them.
 - A row that runs off its end with a condition or a value before its words is reported once.
 
 ## [0.1.1] - 2026-12-20
