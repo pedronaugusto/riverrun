@@ -156,6 +156,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   be declared and nowhere used.
 - A constant's name and a scope's, `facts (…):`, are held to be names where they are written: `dies at = 3` was taken,
   and could never be read.
+- Three things a story may not hold are refused where they are written, saying what to change: `facts (story):`, whose
+  scope is riverrun's own; more than 32 options in one `{shuffle: …}`; and a section's part named as a module's section
+  is, `kitchen.day`. The compiler refused each as a fault of riverrun's.
 
 ## [0.1.1] - 2026-12-20
 

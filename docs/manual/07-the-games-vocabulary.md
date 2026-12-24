@@ -307,7 +307,8 @@ the story's rules and quests have seen it and then gone, never saved; only they 
 A fact the story declares and nothing sets is a warning that names it.
 
 **Scopes.** The game stores facts by scope, `facts (player):`, and may save or reset each alone. riverrun keeps
-them apart and knows none of their names; facts with no scope are kept in a scope of their own, `default`.
+them apart and knows none of their names; facts with no scope are kept in a scope of their own, `default`,
+and `story` is riverrun's, where it counts visits.
 
 **Facts kept per thing.** `owes(person): int from 0 to 20` holds a value for each person: read `owes(miller)`,
 written `[owes(miller) += price(needles)]`. Its key is a thing's id, a fact holding one, or, for a fact kept per

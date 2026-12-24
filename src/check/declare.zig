@@ -13,6 +13,7 @@ const Checker = @import("Checker.zig");
 
 const ast = syntax.ast;
 const schema_file = @import("schema.zig");
+const reserved_scope = @import("riverrun").facts.reserved_scope;
 const Span = syntax.Span;
 const Error = Checker.Error;
 
@@ -35,7 +36,10 @@ pub fn run(c: *Checker) Error!void {
             },
             .cast => |entries| for (entries) |*e| try castEntry(c, module, e),
             .extras => |extras| for (extras) |*n| try extra(c, module, n),
-            .facts => |*f| for (f.entries) |*e| try fact(c, module, if (f.scope) |sc| sc.text else null, e, null),
+            .facts => |*f| {
+                const scope = try scopeOf(c, f);
+                for (f.entries) |*e| try fact(c, module, scope, e, null);
+            },
             .consts => |consts| for (consts) |*k| try constant(c, module, k),
             .externs => |externs| for (externs) |*e| try external(c, module, e),
         };
@@ -43,6 +47,7 @@ pub fn run(c: *Checker) Error!void {
     for (c.files, 0..) |*file, i| {
         for (file.sections) |*s| try section(c, @intCast(i), s); // safe: a FileId numbers the files
     }
+    try partsApart(c);
     // last, so a story's own declarations come first and what a section brings is the second of two names; and what
     // sections bring into the story before what each names within it, which may hide none of it
     const brings = try c.gpa.alloc([]const Checker.Declared, c.sections.items.len);
@@ -83,6 +88,20 @@ fn speaker(c: *Checker, s: sym.Speaker) Error!void {
 }
 
 // ---------------------------------------------------------------- the expression namespace
+
+// The scope a block's facts are kept in, null for the story's own default.
+fn scopeOf(c: *Checker, block: *const ast.Facts) Error!?[]const u8 {
+    const s = block.scope orelse return null;
+    return scopeNamed(c, s.text, s.span);
+}
+
+// The scope `name`, written at `span`, unless it is the one a compiled story keeps riverrun's own facts in.
+fn scopeNamed(c: *Checker, name: ?[]const u8, span: Span) Error!?[]const u8 {
+    const n = name orelse return null;
+    if (!std.mem.eql(u8, n, reserved_scope)) return n;
+    try c.err(span, "the scope `{s}` is riverrun's own, where it counts visits: name the facts' scope something else", .{n});
+    return null;
+}
 
 // The section that brings a fact, and whether it is named within it.
 const Bringer = struct { section: sym.SectionId, within: bool };
@@ -125,7 +144,7 @@ fn brought(c: *Checker, id: sym.SectionId) Error![]const Checker.Declared {
     const s = c.section(id);
     const declare = (c.kindOfSection(id) orelse return &.{}).declare orelse return &.{};
     const declared = try declare(c.arena, s.node, c.files);
-    for (declared) |*d| if (!d.within) try fact(c, s.module, d.scope, &d.fact, .{ .section = id, .within = false });
+    for (declared) |*d| if (!d.within) try fact(c, s.module, try scopeNamed(c, d.scope, d.fact.name.span), &d.fact, .{ .section = id, .within = false });
     return declared;
 }
 
@@ -135,8 +154,11 @@ fn owned(c: *Checker, id: sym.SectionId, declared: []const Checker.Declared) Err
     if (c.kindOfSection(id)) |k| if (k.per) |per| if (per(s.node)) |name| {
         s.per = try c.kindOf(name.text, name.span);
     };
-    for (s.node.facts) |block| for (block.entries) |*e| try within(c, id, if (block.scope) |sc| sc.text else null, e.*);
-    for (declared) |d| if (d.within) try within(c, id, d.scope, d.fact);
+    for (s.node.facts) |*block| {
+        const scope = try scopeOf(c, block);
+        for (block.entries) |*e| try within(c, id, scope, e.*);
+    }
+    for (declared) |d| if (d.within) try within(c, id, try scopeNamed(c, d.scope, d.fact.name.span), d.fact);
 }
 
 // A fact named within section `id`: `section.name` to the rest of the story, `name` inside it, and kept per thing
@@ -333,6 +355,17 @@ fn section(c: *Checker, file: syntax.FileId, s: *const ast.Section) Error!void {
     }
     c.section(id).parts = parts;
     try shape(c, s);
+}
+
+// A part is `section.part` outside its section, as a module's section is `module.section`: no two are one name.
+fn partsApart(c: *Checker) Error!void {
+    for (c.sections.items) |*s| {
+        if (!s.module.eql(sym.root)) continue;
+        const m = c.moduleNamed(s.name) orelse continue;
+        for (s.parts) |p| if (c.section_names.map.get(.{ .module = m, .name = p.name })) |other| {
+            try c.err(p.node.name.span, "`{s}.{s}` is the module `{s}`'s section `{s}` too, at {f}: rename one of them", .{ s.name, p.name, s.name, p.name, c.place(c.section(other).node.name.span) });
+        };
+    }
 }
 
 fn kindOf(c: *Checker, s: *const ast.Section) Error!sym.Section.Kind {

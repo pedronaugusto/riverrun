@@ -995,6 +995,73 @@ test "a section's own fact is named outside it where a module has the section's 
     try o.only(.err, 5, 3, "nothing is called `harbour.lost`: no fact or constant");
 }
 
+test "a section's part is not named as a module's section is, both being `name.name`" {
+    var o: Outcome = .{ .arena = .init(std.testing.allocator), .diags = .{} };
+    defer o.deinit();
+    const a = o.arena.allocator();
+    const files = try a.alloc(syntax.ast.File, 2);
+    o.files = files;
+    files[0] = try syntax.parse(a, std.testing.allocator, &o.diags, 0, "kitchen.river",
+        \\module kitchen
+        \\== day
+        \\-> end
+    );
+    files[1] = try syntax.parse(a, std.testing.allocator, &o.diags, 1, "main.river",
+        \\== kitchen
+        \\-> kitchen.day
+        \\= day
+        \\-> end
+        \\= night
+        \\-> end
+    );
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+    o.checked = try check.run(std.testing.allocator, &o.diags, files, .{});
+    try o.has(.err, 3, 3, "`kitchen.day` is the module `kitchen`'s section `day` too, at kitchen.river:2:4: rename one of them");
+    try expect.equal(@as(usize, 1), o.diags.errors());
+}
+
+test "riverrun's own scope is no scope of a story's facts, declared by a file, a section or a package" {
+    const Kept = struct {
+        fn declare(arena: std.mem.Allocator, s: *const syntax.ast.Section, _: []const syntax.ast.File) error{OutOfMemory}![]const check.Declared {
+            const out = try arena.alloc(check.Declared, 1);
+            out[0] = .{ .scope = "story", .fact = .{ .span = s.name.span, .name = s.name, .type = .boolean, .game = true } };
+            return out;
+        }
+    };
+    var o = try checkOne(
+        \\facts (story):
+        \\  met: bool   (game)
+        \\  left: bool   (game)
+        \\== a
+        \\facts (story):
+        \\  asked: bool   (game)
+        \\{ met and left and asked } Gone.
+        \\-> end
+        \\== kept (box)
+    , .{ .kinds = &.{.{ .name = "box", .declare = Kept.declare }} });
+    defer o.deinit();
+    const message = "the scope `story` is riverrun's own, where it counts visits: name the facts' scope something else";
+    try o.has(.err, 1, 8, message);
+    try o.has(.err, 5, 8, message);
+    try o.has(.err, 9, 4, message);
+    try expect.equal(@as(usize, 3), o.diags.errors());
+}
+
+test "words choose among as many options as a compiled story holds, and one more is refused where they are written" {
+    for ([_]usize{ 32, 33 }) |options| {
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(std.testing.allocator);
+        try text.appendSlice(std.testing.allocator, "== a\nShe hums {shuffle: a");
+        for (1..options) |_| try text.appendSlice(std.testing.allocator, " | b");
+        try text.appendSlice(std.testing.allocator, "}.\n-> end\n");
+        var o = try checkOne(text.items, .{});
+        defer o.deinit();
+        if (options == 32) {
+            try expect.equal(@as(usize, 0), o.diags.list.items.len);
+        } else try o.only(.err, 2, 10, "these words choose among 33 options, more than a compiled story holds (32)");
+    }
+}
+
 test "a name may begin with a digit: a fact, a value and a set's item are read and written by it" {
     var o = try checkOne(
         \\facts:

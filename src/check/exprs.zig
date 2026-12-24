@@ -11,7 +11,8 @@ const std = @import("std");
 const syntax = @import("../syntax.zig");
 const sym = @import("symbols.zig");
 const Checker = @import("Checker.zig");
-const template = @import("riverrun").story.template;
+const story = @import("riverrun").story;
+const template = story.template;
 const interval = @import("interval.zig");
 
 const ast = syntax.ast;
@@ -596,7 +597,10 @@ pub fn text(c: *Checker, scope: Scope, t: ast.Text) Error!void {
             try text(c, scope, ch.then);
             try text(c, scope, ch.otherwise);
         },
-        .alternatives => |alt| for (alt.options) |o| try text(c, scope, o),
+        .alternatives => |alt| {
+            if (alt.options.len > story.max_slots) try c.err(piece.span, "these words choose among {d} options, more than a compiled story holds ({d})", .{ alt.options.len, story.max_slots });
+            for (alt.options) |o| try text(c, scope, o);
+        },
         .select => |*sel| {
             if (try selection(c, scope, &sel.operand)) |categories| try labels(c, sel.branches, categories);
             for (sel.branches) |b| try text(c, scope, b.text);
