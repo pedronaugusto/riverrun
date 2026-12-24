@@ -117,6 +117,36 @@ test "a condition is typed for its place, and a mistyped one is never written" {
     try expect.failure(error.ReservedScope, b.scope(facts.reserved_scope));
 }
 
+test "a name longer than a save holds is refused, whatever it names" {
+    const gpa = std.testing.allocator;
+    const Of = enum { section, candidate, thing, kind, speaker, tag };
+    for (std.enums.values(Of)) |of| for ([_]usize{ facts.max_name, facts.max_name + 1 }) |len| {
+        var b: Builder = try .init(gpa);
+        defer b.deinit();
+        const end = try b.node(.{ .step = .end });
+        const tags = try b.tagList(&.{.{ .key = "sad" }});
+        const night = try b.section(.{ .name = "night", .kind = .pool, .tags = tags, .visits = try b.visits("night") });
+        try b.candidate(night, .{ .name = "one", .entry = end, .visits = try b.visits("night.one"), .seen = try b.state("night.one") });
+        _ = try b.thing(try b.refKind("person"), "ada");
+        _ = try b.castMember(.{ .name = "ada", .display = try b.line("cast.ada", "Ada") });
+        // words may be as long as they are; a name of as many bytes is not
+        const words: [facts.max_name + 1]u8 = @splat('n');
+        const at = try b.literal(words[0..len]);
+        const long = b.literals.items[at];
+        switch (of) {
+            .section => b.sections.items[0].name = long,
+            .candidate => b.candidates.items[0].name = long,
+            .thing => b.things.items[0].id = long,
+            .kind => b.kinds.items[0] = long,
+            .speaker => b.cast.items[0].name = long,
+            .tag => b.tags.items[0].key = long,
+        }
+        if (len > facts.max_name) {
+            try expect.failure(error.BadName, b.bytes(gpa));
+        } else gpa.free(try b.bytes(gpa));
+    };
+}
+
 test "damaged bytes are refused" {
     const gpa = std.testing.allocator;
     var built = try testing.kitchen(gpa);

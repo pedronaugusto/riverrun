@@ -71,7 +71,6 @@ fn extensions(g: *const Graph) Error!void {
     for (0..g.len(.blocks)) |i| {
         const b = g.get(.blocks, @intCast(i)); // safe: below a u32 count
         try nonEmptyName(g, b.name);
-        if (b.name.len > facts.max_name) return error.BadName;
         try range(g, .block_bytes, b.bytes);
         if (b.pad != 0) return error.BadNode;
         for (0..i) |k| {
@@ -85,9 +84,15 @@ fn name(g: *const Graph, s: format.Str) Error!void {
     if (!tables.validName(g.raw(.names), s)) return error.BadName;
 }
 
+// A name the story declares, or none: as long as a save can hold at most.
+fn declared(g: *const Graph, s: format.Str) Error!void {
+    if (s.len > facts.max_name) return error.BadName;
+    try name(g, s);
+}
+
 fn nonEmptyName(g: *const Graph, s: format.Str) Error!void {
     if (s.len == 0) return error.BadName;
-    try name(g, s);
+    try declared(g, s);
 }
 
 fn range(g: *const Graph, comptime table: format.Table, r: Range) Error!void {
@@ -189,7 +194,7 @@ fn declarations(g: *const Graph) Error!void {
     if (g.len(.cast) >= none16) return error.OutOfRange;
     for (0..g.len(.cast)) |i| {
         const c = g.get(.cast, @intCast(i)); // safe: below a u32 count
-        try name(g, c.name);
+        try declared(g, c.name);
         try range(g, .tags, c.tags);
         if (c.display == 0 or c.extra > 1) return error.BadKind;
         if ((c.extra == 1) != (c.name.len == 0)) return error.BadName;
@@ -208,7 +213,7 @@ fn externs(g: *const Graph) Error!void {
         try range(g, .params, e.params);
         if (e.action > 1) return error.BadKind;
         if (e.params.len > format.max_params) return error.BadKind;
-        try name(g, e.stamp);
+        try declared(g, e.stamp);
         // a stamp is a query's, and keys only parameters it has
         if (e.stamp.len == 0) {
             if (e.keys != 0) return error.BadKind;

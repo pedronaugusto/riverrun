@@ -428,6 +428,7 @@ Before it trusts a graph, a reader checks:
 2. The directory: every table inside the file, after the directory, aligned to 8,
    with a stride at least its record's size.
 3. Names: the names table is UTF-8, and every Str lies in it on character boundaries.
+   What the story declares (a section, a fact, a thing, a tag's key) has a name of at most 256 bytes.
 4. Bounds: at most 32 scopes, 65,535 facts, 256 items an enumeration, 32 choices at a
    point, 32 slots a text, 8 candidates a pool gives at once; the cast, externs, enums
    and kinds below 65,535 records; 256 blocks.

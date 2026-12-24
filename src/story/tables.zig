@@ -27,7 +27,7 @@ pub const Error = error{
     MissingTable,
     /// A table past the end of the file, misaligned, or with records smaller than this version's.
     BadTable,
-    /// A name past its table, cut through a character, or not UTF-8.
+    /// A name past its table, cut through a character, not UTF-8, or longer than `facts.max_name`.
     BadName,
     /// An index past its table.
     OutOfRange,

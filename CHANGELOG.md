@@ -166,6 +166,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   it was taken, and that thing then equalled nothing.
 - A play that refuses an input while an action a rule asked owes its outcome goes back as before: `:back` after such a
   refusal could stop the program.
+- A graph in which a section, a thing or anything else the story declares has a name of more than 256 bytes is refused
+  when it is read, as the builder refuses to write one: a save of it could not be loaded, or stopped the program.
 
 ## [0.1.1] - 2026-12-20
 
