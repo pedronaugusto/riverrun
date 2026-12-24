@@ -54,7 +54,8 @@ pub const Running = struct {
     /// as a game bumps a stamp when what the query reads changes.
     bump: ?*const fn (state: *anyopaque, family: []const u8, keyed: []const facts.Value) error{ OutOfMemory, Stopped }!void = null,
     /// The clock fact `clock` moved on `by` ticks by the player: moved by the package, its facts written and what
-    /// came due told, when it keeps that clock; false when it does not, and the player moves the fact itself.
+    /// came due told, when it keeps that clock; false when it does not, and the player moves the fact itself. The
+    /// fact with `by` added is an int: the play refuses a move past what one holds before it asks a package.
     advance: ?*const fn (state: *anyopaque, clock: facts.FactId, by: u64, told: *Told) error{ OutOfMemory, Stopped }!bool = null,
     /// The game's calls into the package that change what the story tells, offered to the player as commands of
     /// the play (`:start bounty target=wolf`). No two packages' commands share a name, and none takes a name of the

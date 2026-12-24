@@ -1264,6 +1264,73 @@ test "each telling of a scene left when one ends the story is told, and no more"
     );
 }
 
+/// A package that keeps the clock it is asked to move, as a calendar does, and stops the play where it cannot.
+const Keeper = struct {
+    const running: river.Running = .{ .name = "keeper", .start = start, .stop = stop, .advance = advance };
+
+    fn start(a: std.mem.Allocator, game: river.Running.Game, _: *river.Running.Told) error{ OutOfMemory, Stopped }!?*anyopaque {
+        const store = try a.create(facts.Store);
+        store.* = game.store;
+        return @ptrCast(store);
+    }
+
+    fn stop(a: std.mem.Allocator, state: *anyopaque) void {
+        a.destroy(@as(*facts.Store, @ptrCast(@alignCast(state))));
+    }
+
+    fn advance(state: *anyopaque, clock: facts.FactId, by: u64, told: *river.Running.Told) error{ OutOfMemory, Stopped }!bool {
+        const store = @as(*facts.Store, @ptrCast(@alignCast(state))).*;
+        const ticks = std.math.cast(i64, by) orelse return told.stop("no clock counts {d}", .{by});
+        const to = std.math.add(i64, store.get(clock).int, ticks) catch return told.stop("the clock is full", .{});
+        store.set(clock, .{ .int = to }) catch |e| return told.stop("the clock is not written ({t})", .{e});
+        try told.say(.{ .what = "moved", .name = "clock" });
+        return true;
+    }
+
+    const Vocabulary = struct {
+        pub const options: check.Options = .{};
+        pub const packages: []const river.Package = &.{.{ .running = running }};
+    };
+};
+
+const keeper = river.join(Keeper.Vocabulary);
+
+test "a clock moved past what an int holds is refused in the same words whoever keeps it, and the play goes on" {
+    for ([_]river.Joined{ plain, keeper }) |with| {
+        var h: Held = undefined;
+        try h.init(with,
+            \\facts:
+            \\  hour: int   (clock)
+            \\== a
+            \\* Go.
+            \\  -> end
+        );
+        defer h.deinit();
+        const p = &h.p;
+        const hour = h.loaded.story.factNamed("hour").?;
+        const most = std.math.maxInt(i64);
+        while (try p.next()) |_| {}
+        try p.give(.{ .advance = .{ .clock = hour, .by = 1 } });
+        while (try p.next()) |_| {}
+        for ([_]struct { u64, []const u8 }{
+            .{ most, "`hour` would pass what an int holds" },
+            .{ most + 1, "a clock moves on at most 9223372036854775807" },
+        }) |refused| {
+            try expect.failure(error.Refused, p.give(.{ .advance = .{ .clock = hour, .by = refused[0] } }));
+            try std.testing.expectEqualStrings(refused[1], p.refusal);
+            // nothing is told of it, and the choice is on offer as it was
+            try std.testing.expect(try p.next() == null);
+            try expect.equal(@as(usize, 1), p.choices().len);
+            try expect.equal(@as(i64, 1), h.loaded.memory.get(hour).int);
+        }
+        // as far as an int holds is a move like any other
+        try p.give(.{ .advance = .{ .clock = hour, .by = most - 1 } });
+        while (try p.next()) |_| {}
+        try expect.equal(@as(i64, most), h.loaded.memory.get(hour).int);
+        try std.testing.expect(p.waitingFor() == .choice);
+    }
+}
+
 /// A package that asks the game `ring` at every move of a clock.
 const Ringer = struct {
     const runtime = @import("riverrun");

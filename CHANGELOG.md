@@ -97,6 +97,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `|` outside braces, and a `\{` or `\}` written for itself opens and closes none.
 - A row indented less than those above it under a choice, a line or a part, yet more than what it would belong to, is
   an error at every level; at a section's, it was read as the section's own.
+- `:wait` past what an int holds is refused, and the play goes on, whoever keeps the clock: where a package kept it,
+  the play stopped.
 - An input a `Play` refuses while choices wait leaves them on offer as they were, whatever it was refused by.
 - Choices waiting in a `Play` when a rule or a package asks the game an outcome are offered again, as they then hold,
   once it is given; the play stopped.

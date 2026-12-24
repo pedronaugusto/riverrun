@@ -1113,6 +1113,10 @@ fn setting(p: *Play, target: Target, effect: @FieldType(@FieldType(Input, "set")
 fn moving(p: *Play, clock: facts.FactId, by: u64) GiveError!void {
     const d = p.loaded.story.fact(clock);
     if (d.role != .clock) return p.refuse("`{s}` is not a clock: set it (`:set` in a play, `--set` before it starts)", .{d.name});
+    // how far a clock counts is the same whoever keeps it, so a move past that is refused before any package is asked
+    const store = p.loaded.memory.store();
+    const ticks = std.math.cast(i64, by) orelse return p.refuse("a clock moves on at most {d}", .{std.math.maxInt(i64)});
+    const to = std.math.add(i64, store.get(clock).int, ticks) catch return p.refuse("`{s}` would pass what an int holds", .{d.name});
     if (p.waiting != null) p.fresh();
     for (p.options.running, p.states) |r, state| {
         const move = r.advance orelse continue;
@@ -1126,9 +1130,6 @@ fn moving(p: *Play, clock: facts.FactId, by: u64) GiveError!void {
         p.tell(r.name, &told) catch |e| return p.failed(e);
         if (kept) return;
     }
-    const store = p.loaded.memory.store();
-    const now = store.get(clock).int;
-    const to = std.math.add(i64, now, std.math.cast(i64, by) orelse return p.refuse("a clock moves on at most {d}", .{std.math.maxInt(i64)})) catch return p.refuse("`{s}` would pass what an int holds", .{d.name});
     store.set(clock, .{ .int = to }) catch |e| return p.failed(e);
 }
 

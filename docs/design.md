@@ -628,10 +628,11 @@ story as it stands (a quest that runs once, started twice), before anything chan
 nothing of quests: cairn offers `:start QUEST ROLE=THING…` and `:bind QUEST ROLE=THING…`, the game's `start` and
 `bind`. No package's command takes a name of the play's own, or another's: `join` refuses it. A `(clock)` fact is
 riverrun's, so moving one is the play's `:wait` whoever keeps it; a package that keeps the clock moves it
-(`advance`), as the game calls the package to move it. What the game does by mechanics of its own, which no call of
-riverrun's or a package's carries (a pool a tag names drawn, a `[day]`'s sticky choices offered again), is the
-game's and does not run in play. *Protects:* an AI writing a story can try, from a script, everything the game will
-do to it.
+(`advance`), as the game calls the package to move it. A move past what an int holds is refused by the play itself, in
+the same words for every clock, before a package is asked. What the game does by mechanics of its own, which no call
+of riverrun's or a package's carries (a pool a tag names drawn, a `[day]`'s sticky choices offered again), is the
+game's and does not run in play. *Protects:* an AI writing a story can try, from a script, everything the game will do
+to it.
 
 **In the terminal** a line reads as a line, `SPEAKER (delivery): words`; what the game is told stands in brackets
 under it, as the story writes it; choices are numbered; colour only when the output is a terminal. A writer types
