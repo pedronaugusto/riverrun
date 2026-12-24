@@ -12,7 +12,8 @@
 //! is restored into, and is gone where a step on the way is of another kind.
 //! One that comes straight after its line has nothing between them that the
 //! flow has done, so whatever comes straight after that line now is where the
-//! flow goes on.
+//! flow goes on. A line that leads on to a step of another section is no way
+//! to it there: that step's trail is the one its own section has.
 //!
 //! A flow holding the line it last handed over saves it too, with what its
 //! slots held, so restored it holds the line again, worded as it was: a host
@@ -145,12 +146,15 @@ const Writer = struct {
         try w.int(u8, kindOf(s, id));
         const line = lineOf(s, id);
         try w.int(u64, line);
-        if (line == 0) if (after) |held| {
-            try w.int(u64, lineOf(s, held));
-            try w.str("");
-            try w.int(u32, 1);
-            try w.bytes(&.{ 0, kindOf(s, id) });
-        } else try w.trail(s, places, id);
+        if (line != 0) return;
+        const held = after orelse return w.trail(s, places, id);
+        // a step is found among its own section's, where a line that leads on to another's (a label there) is not
+        const from = places.of.get(held.raw()) orelse return w.trail(s, places, id);
+        if (from.section != place.section) return w.trail(s, places, id);
+        try w.int(u64, lineOf(s, held));
+        try w.str("");
+        try w.int(u32, 1);
+        try w.bytes(&.{ 0, kindOf(s, id) });
     }
 
     // How step `id` is reached from the nearest line or choice before it, or from its section's start.

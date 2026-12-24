@@ -692,6 +692,36 @@ test "a step with no line id is found again after the line it comes after" {
     try expect.equal(@as(u8, 1), (try t.session.restoreCursors(gpa, called)).lost);
 }
 
+// A line and gold given on its own in one section, and in another a line that goes on to that gold.
+fn meeting() !testing.Built {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const life = try b.scope("life");
+    const gold = try b.fact(.{ .name = "gold", .scope = life, .kind = .int });
+    const first = try testing.scene(&b, "first");
+    const second = try testing.scene(&b, "second");
+    const given = try b.node(.{ .step = .{ .effects = .{ .effects = try b.effectList(&.{.{ .change = .{ .fact = gold, .by = try b.expr(&.{.of(.int, try b.int(10))}) } }}), .next = try say(&b, "b", "B.", null) } } });
+    b.enter(first, try say(&b, "a", "A.", given));
+    b.enter(second, try say(&b, "c", "C.", given));
+    return testing.finish(&b, gpa);
+}
+
+test "a flow that holds a line of one section and goes on in another is found again" {
+    const flow: Session.FlowId = .fromRaw(0);
+    const t = try Told.plain(gpa, try meeting());
+    defer t.deinit();
+    try t.session.start(flow, t.section("second"));
+    try t.expectLine(0, "C.");
+    const saved = try t.session.saveCursors(gpa);
+    defer gpa.free(saved);
+    const report = try t.session.restoreCursors(gpa, saved);
+    try expect.equal(@as(u8, 0), report.lost + report.moved + report.released);
+    try std.testing.expectEqualStrings("C.", (try t.session.held(flow)).?.text);
+    try expect.equal(@as(i64, 10), (try t.session.next(flow)).effects[0].change.by);
+    try t.expectLine(0, "B.");
+    try t.expectEnd(0);
+}
+
 // A count said in a sequence, with the hour and an effect, and what a recompile may change of it.
 const Counting = struct {
     /// A line ahead of the count.
