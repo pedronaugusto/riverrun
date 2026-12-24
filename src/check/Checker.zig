@@ -249,7 +249,7 @@ lines: std.AutoHashMapUnmanaged(*const ast.Stmt, sym.LineId) = .empty,
 tags: std.AutoHashMapUnmanaged(*const ast.Tag, []const sym.SectionId) = .empty,
 /// A line's tags where it has a delivery: the delivery, as a tag of the host's key, then its own.
 line_tags: std.AutoHashMapUnmanaged(*const ast.Stmt, []const ast.Tag) = .empty,
-value_first: std.AutoHashMapUnmanaged(*const ast.Stmt, ast.Text) = .empty,
+value_first: std.AutoHashMapUnmanaged(*const ast.Stmt, sym.ValueFirst) = .empty,
 /// The tags whose values the schema types as words a player reads, which a translation carries.
 text_tags: std.AutoHashMapUnmanaged(*const ast.Tag, void) = .empty,
 /// Each line id in use, and where, so a second use can say where the first is.

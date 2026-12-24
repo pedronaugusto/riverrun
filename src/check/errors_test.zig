@@ -144,6 +144,31 @@ test "a narration row that begins with a value is a line that says it first; bra
     try expect.equal(@as(u32, 2), o.checked.?.value_first.count());
 }
 
+test "a narration row may begin with several values, and a condition after one makes it a condition too" {
+    const facts =
+        \\facts:
+        \\  first: text   (game)
+        \\  last: text   (game)
+        \\  met: bool   (game)
+        \\== a
+        \\
+    ;
+    var o = try checkOne(facts ++ "{first} {last} came in.\n{ met } {first} {last} is back.\n-> end", .{});
+    defer o.deinit();
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+    try expect.equal(@as(u32, 2), o.checked.?.value_first.count());
+    var it = o.checked.?.value_first.valueIterator();
+    while (it.next()) |v| {
+        var values: usize = 0;
+        for (v.text) |piece| values += @intFromBool(piece.kind == .value);
+        try expect.equal(@as(usize, 2), values);
+    }
+
+    var wrong = try checkOne(facts ++ "{first} { met } He came in.\n-> end", .{});
+    defer wrong.deinit();
+    try wrong.only(.err, 6, 2, "a condition is true or false; this is text");
+}
+
 test "a section the game runs into a running flow goes back with `<-`, as from a call" {
     const schema: check.Schema = .{ .keys = &.{.{ .name = "at", .on = .{ .section = true }, .value = .number, .interrupts = true }} };
     var o = try checkOne(

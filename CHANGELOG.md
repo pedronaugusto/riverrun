@@ -124,6 +124,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `:set greet("Smith, J") = 3` answers a query whose words hold a comma.
 - A story with an error is refused however many warnings come before it: `syntax.Diagnostics` counts every error it is
   given, and lists one in a warning's place past 1,024. Such a story was compiled, or stopped the compiler.
+- Narration that begins with a value is spaced as it is written, `{name(to)}'s parcel`, where a space always followed
+  the value; and it may begin with several, `{first} {last} came in.`, which was refused as a condition.
 
 ## [0.1.1] - 2026-12-20
 

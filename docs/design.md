@@ -237,8 +237,8 @@ the package that defines the key (`[every week]` names one of a calendar's units
 - **Conditions:** `{ condition } line` for one line; `{ condition }` above an indented block, with `{ else }` after
   it. Inline conditions are for words, blocks for whole lines. Braces at a row's start holding a value a line can
   say, a name or a query's answer that is words, a number or a value of a list (not a visit count, which a
-  condition reads as seen), begin a line of narration that says it first: `{name(to)} has the parcel.` A sum there
-  is a condition, as written.
+  condition reads as seen), begin a line of narration that says it first: `{name(to)} has the parcel.` So do several
+  of them, `{first} {last} came in.`, each spaced as it is written. A sum there is a condition, as written.
 - **Expressions:** `=`, `!=`, `<`, `<=`, `>`, `>=` on ints, `+` and `-` between them (below), `has` and `hasnt`
   on sets, `and`, `or`, `not`, queries, `seen(name)`, the visits of a section, part or label (an int; true when
   above zero), and in rules `since_changed(fact, clock)`. No multiplication, division or loops: the host computes,

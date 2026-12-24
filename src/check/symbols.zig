@@ -226,6 +226,14 @@ pub const Builtin = struct {
 /// A kind of section a package registered, as the compiler needs it: its name and its builtins.
 pub const Registered = struct { name: []const u8, builtins: []const Builtin };
 
+/// A narration row that begins with a value, or with several, as the line it is.
+pub const ValueFirst = struct {
+    /// The narration after the braces: what its id and its tags are given to.
+    line: *const ast.Stmt,
+    /// The line's words, what the braces hold first.
+    text: ast.Text,
+};
+
 /// `- (name)`: a gather that flow can go to by name.
 pub const Label = struct {
     name: []const u8,

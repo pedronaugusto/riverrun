@@ -173,6 +173,33 @@ test "a line says the section and the part it is in, however the flow came to it
     try t.end();
 }
 
+test "narration that begins with a value is spaced as it is written" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  coins: int   (game)
+        \\  first: text   (game)
+        \\  last: text   (game)
+        \\  met: bool   (game)
+        \\== a
+        \\{coins}, and no more.
+        \\{first}'s parcel is here.
+        \\{first} {last} came in.
+        \\{ met } {first}{coins} again.
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.memory.set(t.fact("coins"), .{ .int = 5 });
+    try t.memory.set(t.fact("first"), .{ .text = "Ada" });
+    try t.memory.set(t.fact("last"), .{ .text = "Lane" });
+    try t.memory.set(t.fact("met"), .{ .boolean = true });
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.line("5, and no more.");
+    try t.line("Ada's parcel is here.");
+    try t.line("Ada Lane came in.");
+    try t.line("Ada5 again.");
+    try t.end();
+}
+
 test "conditions with else, ints changed by an amount, alternatives and a pool" {
     const t = try Told.init(gpa, &.{
         \\facts (life):

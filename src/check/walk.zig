@@ -138,49 +138,72 @@ fn canSayNothing(t: ast.Text) bool {
 
 // A narration row that begins with a value, `{name(to)} has the parcel.`: the reader reads braces at a row's start
 // as a condition on the row, and only the type says otherwise. Braces holding a value a line can say (words, a
-// number, a value of a list) before narration are the line's first words, as `{…}` is anywhere in a line. True where
-// it was read so, and the line checked with its words.
+// number, a value of a list) before narration are the line's first words, as `{…}` is anywhere in a line, and so
+// are more of them one after another, `{first} {last} came in.` True where it was read so, and the line checked with
+// its words.
 fn valueFirst(c: *Checker, u: *Unit, s: *const ast.Stmt, k: *const ast.Cond) Error!bool {
-    if (!k.on_row or k.otherwise.len > 0 or k.body.len != 1 or k.body[0].kind != .line) return false;
-    const l = &k.body[0].kind.line;
-    if (l.speaker != null) return false;
-    const e = &k.cond;
-    // a name or a query's answer, as a value a line says is written; a sum or a comparison stays a condition
-    if (e.kind != .name and e.kind != .call) return false;
-    const before = c.diags.errors();
-    const typed = try exprs.typeOf(c, u.scope, e);
-    // what is wrong with it, an argument of a query that has a type among it, is said once, and the row is walked as
-    // written
-    const t = if (c.diags.errors() == before) typed else null;
-    if (t == null) {
-        try body(c, u, k.body);
-        return true;
-    }
-    // a visit count before a row is a condition, true once the place was seen (`{ kitchen } Again.`)
-    const sayable = switch (t.?) {
-        .text, .one_of => true,
-        .int => !exprs.isVisits(c, e),
-        else => false,
-    };
-    switch (@as(enum { line, condition }, if (sayable) .line else .condition)) {
-        .line => {},
-        .condition => {
-            // a condition after all, typed once
-            try exprs.typedCondition(c, e, t.?);
-            if (never(c, e)) try c.warn(e.span, "this condition can never hold: what it gates is never said", .{});
+    const narration = narrationOf(k) orelse return false;
+    var text: std.ArrayList(ast.Piece) = .empty;
+    var braces = k;
+    while (true) {
+        const e = &braces.cond;
+        const before = c.diags.errors();
+        const typed = try exprs.typeOf(c, u.scope, e);
+        // what is wrong with it, an argument of a query that has a type among it, is said once, and the row is
+        // walked as written
+        const t = if (c.diags.errors() == before) typed else null;
+        if (t == null) {
+            try body(c, u, braces.body);
+            return true;
+        }
+        // a visit count before a row is a condition, true once the place was seen (`{ kitchen } Again.`)
+        const sayable = switch (t.?) {
+            .text, .one_of => true,
+            .int => !exprs.isVisits(c, e),
+            else => false,
+        };
+        if (!sayable) {
+            // a condition after all; one after a value makes that a condition too, which it cannot be
+            const first = if (braces == k) t.? else (try exprs.typeOf(c, u.scope, &k.cond)).?;
+            try exprs.typedCondition(c, &k.cond, first);
+            if (never(c, &k.cond)) try c.warn(k.cond.span, "this condition can never hold: what it gates is never said", .{});
             try body(c, u, k.body);
             return true;
-        },
+        }
+        try text.append(c.arena, .{ .span = braces.cond_span, .kind = .{ .value = e.* } });
+        // the spaces written between the braces and what follows them, none where they touch
+        const then = &braces.body[0];
+        const gap: syntax.Span = .{ .file = braces.cond_span.file, .start = braces.cond_span.end, .end = then.span.start };
+        if (gap.end > gap.start) {
+            const spaces = try c.arena.alloc(u8, gap.end - gap.start);
+            @memset(spaces, ' ');
+            try text.append(c.arena, .{ .span = gap, .kind = .{ .literal = spaces } });
+        }
+        if (then == narration) break;
+        braces = &then.kind.cond;
     }
-    const text = try c.arena.alloc(ast.Piece, l.text.len + 2);
-    text[0] = .{ .span = k.cond_span, .kind = .{ .value = e.* } };
-    text[1] = .{ .span = .{ .file = k.cond_span.file, .start = k.cond_span.end, .end = k.cond_span.end }, .kind = .{ .literal = " " } };
-    @memcpy(text[2..], l.text);
-    try c.value_first.put(c.arena, s, text);
-    var said = l.*;
-    said.text = text;
-    try line(c, u, &k.body[0], &said);
+    var said = narration.kind.line;
+    try text.appendSlice(c.arena, said.text);
+    said.text = text.items;
+    try c.value_first.put(c.arena, s, .{ .line = narration, .text = said.text });
+    try line(c, u, narration, &said);
     return true;
+}
+
+// The narration `k`'s braces stand before on its row, where they, and each braces between, hold a name or a query's
+// answer, as a value a line says is written; a sum or a comparison stays a condition.
+fn narrationOf(k: *const ast.Cond) ?*const ast.Stmt {
+    var braces = k;
+    while (true) {
+        if (!braces.on_row or braces.otherwise.len > 0 or braces.body.len != 1) return null;
+        if (braces.cond.kind != .name and braces.cond.kind != .call) return null;
+        const then = &braces.body[0];
+        switch (then.kind) {
+            .line => |*l| return if (l.speaker == null) then else null,
+            .cond => |*next| braces = next,
+            else => return null,
+        }
+    }
 }
 
 // Narration that reads like a line, a writer's slip a play would show only as words: its first words, in any case,
