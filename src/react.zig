@@ -3,7 +3,8 @@
 //! changed: the facts they read, the stamps of the queries they ask, the
 //! clocks they compare with numbers. `Rules` fires a story's `(rules)`
 //! sections over it. A package that watches conditions of its own (cairn's
-//! quests) adds them to a `Watch` and gives them its own meaning. It needs
+//! quests) adds them to a `Watch` and gives them its own meaning; each keeps
+//! its own `Watch` over the one store, and each sees every moment. It needs
 //! `story`, `facts` and `run`'s evaluator, and emits effects for the host to
 //! apply, as the rest of riverrun does.
 
@@ -21,5 +22,6 @@ test {
     _ = Watch;
     _ = Rules;
     _ = @import("react/heap.zig");
+    _ = @import("react/Seat.zig");
     _ = @import("react/react_test.zig");
 }

@@ -894,6 +894,15 @@ What happens when facts change, rather than when a flow is told, is the `react` 
 - **A moment is over once every condition that reads it has seen it:** at the end of the step that evaluated the last
   of them, each moment goes back to its initial value, so what read it falls at the next step and can rise again at
   the next moment. With a budget, moments wait for those left, however much else is marked meanwhile.
+- **Every watch over a store sees a moment once.** A story's rules and a package's quests each keep a `Watch` over the
+  same facts, and neither knows of the other: each joins the store's `Changes` as a reader that says how far it has
+  read (`Changes.join`), and the last to see a moment puts it back where it starts. To a watch that has seen it the
+  moment is over at the end of that step, though the store holds it on for another: its conditions, and what its
+  client does about them, read the facts through `view`, where it is. So what a rule or a quest does never hangs on
+  which was stepped first, or how often. A moment set again to another value is one none has seen; set again to the
+  value it still holds, it is the same one. A watch made while a moment is on sees it; one let go is waited for no
+  more, and one kept and never stepped keeps every moment on, so a host steps each watch it has, or lets it go.
+  *Protects:* a host that runs both has nothing to hand between them, and nothing to forget.
 - **A step reports what it evaluated and what each holds now;** a client keeps what each held before, as rules keep
   it in the facts, so the report survives a save. Nothing allocates in a step once the conditions are added; a
   budget evaluates that many and leaves the rest first in line, so every marked condition has its turn and a budget
@@ -916,7 +925,7 @@ What happens when facts change, rather than when a flow is told, is the `react` 
 ```
 Watch.init(gpa, story, store, host, owners, options) · add(terms, user, for) → cond · remove(cond)
 bump(family, keyed) · step() → evaluated · holds(cond) · markAll()
-evaluate() → evaluated · evaluateToo(cond) · more() · finish() · again()
+evaluate() → evaluated · evaluateToo(cond) · more() · finish() · again() · view() → store
 Rules.init(gpa, story, store, host, owners, options) · step() → fired · settle(user, apply) → rounds
 start() · migrate() → fired
 ```

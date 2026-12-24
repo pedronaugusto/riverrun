@@ -121,7 +121,7 @@ pub fn step(r: *Rules) Error![]const Fired {
     const evaluated = r.watch.evaluated.items;
     const s = r.watch.story;
     // what the rules hold and how often each fired, kept back until nothing can fail
-    var kept: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
+    var kept: facts.Ahead = .init(r.watch.view(), r.watch.arena.allocator());
     // the round's effects are applied one after another, so each is worked out over what those before it leave
     var ahead: facts.Ahead = .init(kept.store(), r.watch.arena.allocator());
     var holds: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
@@ -185,7 +185,7 @@ pub fn migrate(r: *Rules) Error![]const Fired {
             return of.candidate(x.candidate).migrate < of.candidate(y.candidate).migrate;
         }
     }.before);
-    var kept: facts.Ahead = .init(r.watch.store, a);
+    var kept: facts.Ahead = .init(r.watch.view(), a);
     var ahead: facts.Ahead = .init(kept.store(), a);
     var cx = r.watch.context();
     cx.store = ahead.store();

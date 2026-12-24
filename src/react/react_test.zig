@@ -2,8 +2,9 @@
 //! becomes true and not while it stays true; a section fires its first such
 //! rule; a clock wakes only what is due; a stamp wakes only the conditions
 //! filed under its keys; a budget changes when, never what; what a rule held
-//! survives a new watch over the same facts; rules that keep firing each
-//! other end in a named error.
+//! survives a new watch over the same facts; each of the watches over one
+//! store sees a moment once; rules that keep firing each other end in a named
+//! error.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
@@ -594,6 +595,125 @@ test "with a budget every marked condition is evaluated in its turn, and a momen
         }
     }
     try expect.equalSlices(u32, &.{ 0, 1, 2, 0, 1, 2 }, &order);
+}
+
+test "two watches over one store each see a moment once, whichever steps first and however often, and it is over once both have" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const bell = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const rung = try b.expr(&.{.of(.happened, bell.raw())});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    for ([_]bool{ false, true }) |reversed| {
+        var one: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+        defer one.deinit();
+        var other: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+        defer other.deinit();
+        const first = if (reversed) &other else &one;
+        const second = if (reversed) &one else &other;
+        for ([_]*Watch{ first, second }) |w| {
+            _ = try w.add(rung, 0, .{});
+            try std.testing.expect(!(try w.step())[0].holds);
+        }
+        try f.memory.set(bell, .{ .boolean = true });
+        const saw = try first.step();
+        try expect.equal(@as(usize, 1), saw.len);
+        try std.testing.expect(saw[0].holds);
+        // held for the second, and over for the first: what read it falls, and what it watches from now on waits
+        try std.testing.expect(f.memory.get(bell).boolean);
+        try std.testing.expect(!first.view().get(bell).boolean);
+        try std.testing.expect(second.view().get(bell).boolean);
+        _ = try first.add(rung, 1, .{});
+        const fell = try first.step();
+        try expect.equal(@as(usize, 2), fell.len);
+        for (fell) |e| try std.testing.expect(!e.holds);
+        try expect.equal(@as(usize, 0), (try first.step()).len);
+        try std.testing.expect(f.memory.get(bell).boolean);
+        try std.testing.expect((try second.step())[0].holds);
+        try std.testing.expect(!f.memory.get(bell).boolean);
+        for ([_]*Watch{ first, second }) |w| for (try w.step()) |e| try std.testing.expect(!e.holds);
+    }
+}
+
+test "a moment set again before every watch saw it is seen by those that had, and each sees what it holds then" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const noise = try b.fact(.{ .name = "noise", .scope = world, .kind = .int, .role = .moment });
+    const loud = try b.expr(&.{ .of(.fact, noise.raw()), .of(.int, try b.int(5)), .of(.ge, 0) });
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var one: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer one.deinit();
+    var other: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer other.deinit();
+    _ = try one.add(loud, 0, .{});
+    _ = try other.add(loud, 0, .{});
+    try f.memory.set(noise, .{ .int = 3 });
+    try std.testing.expect(!(try one.step())[0].holds);
+    try f.memory.set(noise, .{ .int = 7 });
+    try std.testing.expect((try other.step())[0].holds);
+    // the first has seen the 3 alone
+    try expect.equal(@as(i64, 7), f.memory.get(noise).int);
+    try std.testing.expect((try one.step())[0].holds);
+    try expect.equal(@as(i64, 0), f.memory.get(noise).int);
+}
+
+test "a moment waits for a watch made while it is on, and for none let go" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const bell = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const rung = try b.expr(&.{.of(.happened, bell.raw())});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var one: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer one.deinit();
+    _ = try one.add(rung, 0, .{});
+    try f.memory.set(bell, .{ .boolean = true });
+    {
+        var late: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+        defer late.deinit();
+        try std.testing.expect((try one.step())[0].holds);
+        try std.testing.expect(f.memory.get(bell).boolean);
+        _ = try late.add(rung, 0, .{});
+        try std.testing.expect(late.view().get(bell).boolean);
+    }
+    // the late one never saw it, and is waited for no more
+    try std.testing.expect(!(try one.step())[0].holds);
+    try std.testing.expect(!f.memory.get(bell).boolean);
+}
+
+test "rules and a watch beside them each see a moment, whichever steps first" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const bell = try b.fact(.{ .name = "bell", .scope = world, .kind = .boolean, .role = .moment });
+    const n = try b.fact(.{ .name = "n", .scope = world, .kind = .int });
+    const rung = try b.expr(&.{.of(.happened, bell.raw())});
+    try rulesSection(&b, "rung", &.{.{ .name = "r", .when = &.{.of(.happened, bell.raw())}, .effect = .{ .change = .{ .fact = n, .by = try b.expr(&.{.of(.int, try b.int(1))}) } } }});
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var r = try f.rules(.{});
+    defer r.deinit();
+    var w: Watch = try .init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{});
+    defer w.deinit();
+    _ = try w.add(rung, 0, .{});
+    for ([_]bool{ true, false }) |rules_first| {
+        try f.memory.set(bell, .{ .boolean = true });
+        if (rules_first) try expect.equal(@as(usize, 1), (try r.step()).len);
+        try std.testing.expect((try w.step())[0].holds);
+        if (!rules_first) try expect.equal(@as(usize, 1), (try r.step()).len);
+        try std.testing.expect(!f.memory.get(bell).boolean);
+        // what read it falls, and can rise at the next
+        try expect.equal(@as(usize, 0), (try r.step()).len);
+        for (try w.step()) |e| try std.testing.expect(!e.holds);
+    }
 }
 
 test "a step says whether its budget left a condition, and none is left by a budget of as many as were marked" {

@@ -31,6 +31,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `check.symbols.Speaker.display` is always given: an extra's is its words as `extras:` writes them, where it was null.
 - `check.Checked.value_first` holds a `check.symbols.ValueFirst` for each row that begins with a value: the line its id
   and its tags are given to, and its words, which were all it held.
+- A `(moment)` lasts until every `Watch` over the store has seen it, where the first to step ended it for the others: a
+  host steps each `Watch` and `Rules` it keeps, or lets it go with `deinit`, and lets each go before the store. One
+  kept and never stepped keeps every moment on.
 
 ### Added
 
@@ -46,6 +49,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   going back to, for a host that tells several scenes one under another.
 - `Watch.evaluateToo`: a condition the budget left, evaluated in the step all the same, for a client that acts on
   several together.
+- `Watch.view`: the facts as a watch's conditions read them, where a moment it has seen is over though the store holds
+  it on for another watch: what a client works out its effects over. `Changes.join`, `leave` and `readByAll`, and
+  `facts.Reader`: whether every reader of a store has read a fact's latest change.
 - `Session.endedIn`: the section a flow ended in, for a host whose mechanic goes on from there; one whose last step is
   a call ended where it called.
 
@@ -75,6 +81,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A `Watch` with a budget goes on at the condition the last step stopped at, so each marked condition is evaluated in
   its turn however many keep changing; and a moment is over once every condition that reads it has seen it, whatever
   else is marked.
+- A story's rules and a package's watched conditions over one store each see a `(moment)` once, whichever steps first
+  and however often, in a game and in `riverrun play`; whichever stepped first ended it for the other, so in a play a
+  quest never saw one.
 - A `Watch.step` or `Rules.step` that fails loses nothing: every condition it had marked stays marked, no rule is
   recorded as fired, moments are held, and the next step does what it would have.
 - `Rules.migrate` works each migration out over what those of the versions before it leave, so a save several versions

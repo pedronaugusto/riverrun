@@ -29,7 +29,12 @@
 //! A `(moment)` is what happened: it holds the value the host wrote until
 //! every condition that reads it has been evaluated, then goes back to its
 //! initial value at the end of that step, so a condition that read it falls
-//! at the next step.
+//! at the next step. Where several watches run over one store (a story's
+//! rules and a package's quests) each sees it once, in whatever order and
+//! however often they step: it is over for a watch at the end of the step
+//! that saw it, and goes back in the store once all of them have
+//! (`Seat.zig`). So every watch over a store is stepped as the facts change,
+//! or let go with `deinit`.
 //!
 //! What a step reports is every condition it evaluated and what it holds
 //! now: a client keeps what it held before, as a rule keeps it in the facts,
@@ -46,6 +51,7 @@ const facts = @import("../facts.zig");
 const story_ = @import("../story.zig");
 const run = @import("../run.zig");
 const heap_ = @import("heap.zig");
+const Seat = @import("Seat.zig");
 
 const Watch = @This();
 const FactId = facts.FactId;
@@ -150,8 +156,8 @@ heaps: []heap_.Heap,
 clock_was: []i64,
 /// The `since_changed` watches, by the fact each keeps a clock value for.
 changes_of: []std.ArrayList(u32),
-/// The story's moments, cleared once every condition has seen them.
-moments: []const FactId,
+/// Its place among the watches over the store: which moments are over, for it and for all.
+seat: *Seat,
 marked: std.bit_set.Dynamic = .{},
 /// The conditions marked that have yet to see a moment held now, or to be evaluated at all.
 unseen: std.bit_set.Dynamic = .{},
@@ -174,7 +180,7 @@ met: ?story_.At = null,
 free: std.ArrayList(u32) = .empty,
 
 /// A watch over `s`'s facts in `store`, its queries answered by `host`; all outlive it. `owners` is whose facts
-/// each scope holds, as a session's are.
+/// each scope holds, as a session's are. One made while a moment is on sees it, though others have.
 pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, host: *const run.Host, owners: *const [facts.max_scopes]u64, options: Options) error{OutOfMemory}!Watch {
     const n = s.len(.facts);
     const by_fact = try gpa.alloc(std.ArrayList(u32), n);
@@ -199,9 +205,6 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
         const c = s.change(@intCast(i)); // safe: below a u32 count
         try changes_of[c.fact.raw()].append(gpa, @intCast(i)); // safe: below a u32 count
     }
-    var moments: std.ArrayList(FactId) = .empty;
-    errdefer moments.deinit(gpa);
-    for (0..n) |i| if (s.fact(.fromRaw(@intCast(i))).role == .moment) try moments.append(gpa, .fromRaw(@intCast(i))); // safe: below max_facts
     return .{
         .gpa = gpa,
         .story = s,
@@ -214,7 +217,7 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
         .heaps = heaps,
         .clock_was = clock_was,
         .changes_of = changes_of,
-        .moments = try moments.toOwnedSlice(gpa),
+        .seat = try Seat.init(gpa, s, store),
         .watcher = .init(&.{}, store.changes()),
         .arena = .init(gpa),
     };
@@ -240,7 +243,7 @@ pub fn deinit(w: *Watch) void {
     gpa.free(w.clock_was);
     for (w.changes_of) |*l| l.deinit(gpa);
     gpa.free(w.changes_of);
-    gpa.free(w.moments);
+    w.seat.deinit(gpa);
     w.marked.deinit(gpa);
     w.unseen.deinit(gpa);
     w.bumped.deinit(gpa);
@@ -381,7 +384,7 @@ pub fn step(w: *Watch) Error![]const Evaluated {
 }
 
 /// The first half of a step, for a client whose own work on what was evaluated may fail: what `step` returns, with
-/// the moments still held. The client ends the step with `finish`, or gives it up with `again`.
+/// the moments still held for it. The client ends the step with `finish`, or gives it up with `again`.
 pub fn evaluate(w: *Watch) Error![]const Evaluated {
     _ = w.arena.reset(.retain_capacity);
     w.met = null;
@@ -443,13 +446,15 @@ pub fn more(w: *const Watch) bool {
     return w.stopped;
 }
 
-/// Ends the step `evaluate` began: a moment is over once every condition that reads it has seen it.
+/// Ends the step `evaluate` began: a moment is over for this watch once every condition of its own that reads it has
+/// seen it, and in the store once every watch over it has got so far.
 pub fn finish(w: *Watch) Error!void {
     if (w.unseen.count() > 0) return;
-    for (w.moments) |m| {
-        const start = w.story.fact(m).start();
-        if (!w.store.get(m).eql(start)) try w.store.set(m, start);
-    }
+    const before = w.seat.reader.read;
+    try w.seat.seen(w.watcher.seen);
+    // one the store holds on for another watch marks nothing as it ends here, so what read it is marked for its fall
+    const changes = w.store.changes();
+    for (w.seat.over.items) |m| if (changes.changedSince(m, before)) for (w.by_fact[m.raw()].items) |ci| w.marked.set(ci);
 }
 
 /// Gives up the step `evaluate` began: what it evaluated is marked again, first in line at the next.
@@ -463,11 +468,19 @@ pub fn again(w: *Watch) void {
     w.evaluated.clearRetainingCapacity();
 }
 
+/// The facts as this watch's conditions read them: the store's, but for a moment this watch has seen and another has
+/// not, which is over here. What is written goes to the store. A client reads through it what it does about its
+/// conditions. Good for as long as the watch, wherever that moves.
+pub fn view(w: *const Watch) facts.Store {
+    return w.seat.view();
+}
+
 /// The context conditions are evaluated in: no flow, and the scopes' owners.
 pub fn context(w: *Watch) run.eval.Context {
     return .{
         .story = w.story,
-        .store = w.store,
+        // the two are one, and the store is read at less cost, while no moment is over for this watch alone
+        .store = if (w.seat.over.items.len == 0) w.store else w.view(),
         .host = w.host,
         .call = .{ .flow = run.no_flow, .owners = w.owners },
         .arena = w.arena.allocator(),
