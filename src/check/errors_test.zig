@@ -71,6 +71,33 @@ test "a speaker comes from the cast or the extras" {
     try o.only(.err, 7, 1, "`MUM` is not a speaker: speakers come from `cast:` and `extras:`");
 }
 
+test "narration that names a speaker of another module is narration: that speaker has no line here" {
+    var o: Outcome = .{ .arena = .init(std.testing.allocator), .diags = .{} };
+    defer o.deinit();
+    const a = o.arena.allocator();
+    const files = try a.alloc(syntax.ast.File, 2);
+    o.files = files;
+    files[0] = try syntax.parse(a, std.testing.allocator, &o.diags, 0, "harbour.river",
+        \\module harbour
+        \\cast:
+        \\  ada  "Ada Lane"
+        \\extras: a courier
+        \\== quay
+        \\A courier: Letter.
+        \\-> end
+    );
+    files[1] = try syntax.parse(a, std.testing.allocator, &o.diags, 1, "main.river",
+        \\== start
+        \\A courier: Letter.
+        \\Ada Lane: Not tonight.
+        \\-> harbour.quay
+    );
+    try expect.equal(@as(usize, 0), o.diags.list.items.len);
+    o.checked = try check.run(std.testing.allocator, &o.diags, files, .{});
+    // the module's own, and neither of the two where nobody of that name can speak
+    try o.only(.warning, 6, 1, "`A courier:` reads like a line, and is narration: a line is its speaker's id in capitals, then `:` and a space: `A COURIER: …`");
+}
+
 test "narration that reads like a line is a warning naming a line's form; narration with a colon after other words is not" {
     var o = try checkOne(
         \\cast:

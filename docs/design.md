@@ -451,8 +451,8 @@ functions; the compiler is built for the machine doing the building, with the vo
      compiled ("Choices, gathers and conditions").
      A property holds the two together: over generated stories, no row a play reaches is one the checker said
      nothing reaches;
-   - narration that reads like a line (its first words a speaker's id, name or an extra's words, then a colon:
-     `Ada: …`, `ADA:No space`) is a warning naming the form a line takes;
+   - narration that reads like a line (its first words the id, name or words of a speaker its module sees, then a
+     colon: `Ada: …`, `ADA:No space`) is a warning naming the form a line takes;
    - no choice whose condition can never hold, where that is decidable: from constants, enumerations, and the
      least and most of ints ("Counting");
    - `(game)` facts never set by the story, and a story fact nothing sets (a fact an effect the reader refused would

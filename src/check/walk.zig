@@ -207,7 +207,7 @@ fn narrationOf(k: *const ast.Cond) ?*const ast.Stmt {
 }
 
 // Narration that reads like a line, a writer's slip a play would show only as words: its first words, in any case,
-// a speaker's id or name or an extra's words, a delivery after them or not, and then a colon (`Ada: …`, `ADA:No
+// the id or name of a speaker the module sees, or an extra's words, a delivery after them or not, and then a colon (`Ada: …`, `ADA:No
 // space.`, `ADA : …`, `Ada (quietly): …`). Narration with a colon after other words (`Ada had one thing to say: no.`,
 // `The rule: pay first.`) is narration and nothing is said.
 fn lookalike(c: *Checker, u: *const Unit, l: *const ast.Line) Error!void {
@@ -220,8 +220,11 @@ fn lookalike(c: *Checker, u: *const Unit, l: *const ast.Line) Error!void {
         who = std.mem.trimEnd(u8, who[0..open], " \t");
     };
     if (who.len == 0) return;
-    const id = c.speaker_names.find(u.scope.module, try c.lower(who)) orelse for (c.speakers.items, 0..) |sp, i| {
-        if (std.ascii.eqlIgnoreCase(sp.display, who)) break sym.idOf(sym.SpeakerId, i);
+    const id = c.speaker_names.find(u.scope.module, try c.lower(who)) orelse for (c.speakers.items) |sp| {
+        if (!std.ascii.eqlIgnoreCase(sp.display, who)) continue;
+        // the speaker its id names here: another module's cannot speak in this one
+        const here = c.speaker_names.find(u.scope.module, sp.key) orelse continue;
+        if (std.ascii.eqlIgnoreCase(c.speakers.items[here.raw()].display, who)) break here;
     } else return;
     // over the words and the colon, where the literal is written as it reads (no escape before the colon)
     const plain = piece.span.end - piece.span.start == words.len;
