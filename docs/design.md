@@ -1,8 +1,8 @@
 # riverrun's design
 
 riverrun runs stories written in `.river` files: what is said, by whom, on what condition, what a choice changes and
-where the story goes next. A host engine reaches it through Zig or a C ABI. This page is the design it is built to;
-what is built is marked so.
+where the story goes next. A host engine reaches it through Zig; a C ABI is designed and not built. This page is the
+design it is built to; what is built is marked so.
 
 ## What it owns
 
@@ -229,21 +229,21 @@ the package that defines the key (`[every week]` names one of a calendar's units
 ### Choices, gathers and conditions
 
 - **Choices:** `*` is offered once, `+` stays; `{ condition }` before the text gates one. A gated choice is still
-  returned, marked closed, so a host can show it locked. A gather `-` joins the branches; `- (label)` names it.
-  A mark needs no space after it, `*Run.`; a `-` before a word is that word's, `-5 degrees`, and a gather's has a
-  space or its `(` after it. Nesting is by indentation alone. Choices written together at one depth are one choice point, the first of them
-  on a gather's row or not: `- (ask) * Run.` and then `* Hide.` offer Run and Hide together, and the gather's mark
-  says only where the flow rejoins (`-> ask` comes back to the point). A choice on a condition's row (`{ met } *
-  Wave.`) is that row's, gated by it as one point of its own.
+  returned, marked closed, so a host can show it locked. A gather `-` joins the branches; `- (label)` names it. A mark
+  needs no space after it, `*Run.`; a `-` before a word is that word's, `-5 degrees`, and a gather's has a space or
+  its `(` after it. Nesting is by indentation alone. Choices written together at one depth are one choice point, the
+  first of them on a gather's row or not: `- (ask) * Run.` and then `* Hide.` offer Run and Hide together, and the
+  gather's mark says only where the flow rejoins (`-> ask` comes back to the point). A choice on a condition's row
+  (`{ met } * Wave.`) is that row's, gated by it as one point of its own.
 - **Conditions:** `{ condition } line` for one line; `{ condition }` above an indented block, with `{ else }` after
   it. Inline conditions are for words, blocks for whole lines. Braces at a row's start holding a value a line can
   say, a name or a query's answer that is words, a number or a value of a list (not a visit count, which a
   condition reads as seen), begin a line of narration that says it first: `{name(to)} has the parcel.` So do several
   of them, `{first} {last} came in.`, each spaced as it is written. A sum there is a condition, as written.
-- **Expressions:** `=`, `!=`, `<`, `<=`, `>`, `>=` on ints, `+` and `-` between them (below), `has` and `hasnt`
-  on sets, `and`, `or`, `not`, queries, `seen(name)`, the visits of a section, part or label (an int; true when
-  above zero), and in rules `since_changed(fact, clock)`. No multiplication, division or loops: the host computes,
-  through its queries.
+- **Expressions:** `=` and `!=` between two values of one type (not sets), `<`, `<=`, `>`, `>=` on ints, `+` and `-`
+  between them (below), `has` and `hasnt` on sets, `and`, `or`, `not`, queries, `seen(name)`, the visits of a section,
+  part or label (an int; true when above zero), and in rules `since_changed(fact, clock)`. No multiplication, division
+  or loops: the host computes, through its queries.
 
 ### Counting: `+` and `-`
 
@@ -259,8 +259,8 @@ the writer wants named is a constant or a fact, so `promised_on + tolerance` rat
   | other: …}`; an argument of a query that takes an int. A sum is never a condition on its own, never a
   constant (a constant is a value written), and never the fact an effect writes.
 - **How it binds:** tighter than the comparisons, left to right: `a - b + c >= d` is `((a - b) + c) >= d`. Parentheses
-  group, as they group conditions: `a - (b + c)`. A chain holds at most 32 links, as a chain of `and` or `or` does. A number may be written negative, `-3`; a `-` before a name is an
-  error, which `0 - x` writes.
+  group, as they group conditions: `a - (b + c)`. A chain holds at most 32 links, as a chain of `and` or `or` does. A
+  number may be written negative, `-3`; a `-` before a name is an error, which `0 - x` writes.
 - **What stays the game's:** `*`, `/` and `%` are errors that name the boundary: a formula (a rate, a scaling, a
   percentage, a price with its discount) is the game's, asked for by name through a query in `extern:`. So is
   anything that loops: the story's flow already loops, through `-> ask`, sticky choices, rules and calls.
@@ -787,10 +787,11 @@ refuses, by its name, a package whose compiler side stands on another riverrun. 
 A small data-oriented Zig **executor** walks the graph. There is no virtual machine.
 
 ```
-Story.init(bytes) · Strings.init(bytes) · Host.bind(story, impls)
+Story.init(bytes, options) · Strings.init(bytes, options)
+Host.bind(gpa, story, user, impls, problems) · resolveStory(gpa, story, resolver, problems)
 Session.init(gpa, story, strings, store, host, options)
 start(flow, section) · next(flow) → line | choices | effects | action | end · held(flow) → line
-choose(flow, i) · outcome(flow, value) · interrupt(flow, section) · stop(flow)
+choose(flow, i) · outcome(flow, value) · interrupt(flow, section) · offerAgain(flow) · stop(flow)
 metAt(flow) → what an error was met at · toldEffects(flow) → where the step's effects are written
 endedIn(flow) → the section it ended in · interruptions(flow) → how many it has yet to go back from
 saveCursors() → bytes · restoreCursors(bytes) → report      (facts: snapshot and restore per scope)
@@ -866,9 +867,12 @@ Built.
 - **The core is Zig,** with the caller's allocator and no globals, I/O or clock; it builds freestanding, so it runs
   in WebAssembly as well as in a game.
 - **A C ABI,** `ffi/riverrun.h`: opaque handles, the caller's allocator, facts and the host's queries and actions by
-  callbacks, and a version handshake at load. That reaches C and C++, Rust, C#, GDExtension, Unreal and Swift.
-- **The `riverrun` program:** `check`, `tag`, `play` and `compile` ("The program"). Hosts reload `.river` files live
-  through lookout.
+  callbacks, and a version handshake at load, to reach C and C++, Rust, C#, GDExtension, Unreal and Swift.
+- **The `riverrun` program:** `check`, `tag`, `play` and `compile` ("The program").
+- **A story reloaded as it is written** is the host's: it watches its files, compiles them with `riverrun-compiler`,
+  and restores the facts and the cursors it saved under the new story.
+
+Built: the core and the program. Not built: the C ABI.
 
 ## Reacting to facts
 
@@ -932,17 +936,18 @@ Each layer is a folder beside its root file, and imports only those before it:
 ```
 syntax    files → a syntax tree that keeps every byte, with ranges, and back       built
 facts     types, scopes, the store interface, the default store, snapshots      needs nothing · built
-check     resolve and check the tree against a host's schema → a checked story  syntax · built
 story     the compiled format: builder, writer, validated reader               facts · built
-compile   a checked story → the format, file by file, then linked              check, story · built
+check     resolve and check the tree against a host's schema → a checked story  syntax, story, facts · built
+compile   a checked story → the format, file by file, then linked              syntax, check, story, facts · built
+json      a compiled story and a scope's facts as JSON, on strand              story, facts · built
 run       the executor over the format and a store                             story, facts · built
 react     conditions watched as facts change, and rules fired over them        run, story, facts · built
-ffi       the C ABI over run                                                   run
+ffi       the C ABI over run                                                   run · not built
 tools     the model every tool shows, and the program on ensign                 all · built
 ```
 
 The layers are three modules. `riverrun`, the runtime, is `facts`, `story`, `run` and `react` on std and aegis alone;
-`riverrun-compiler` is `syntax`, `check`, `compile` and the JSON forms, standing on the runtime and adding
+`riverrun-compiler` is `syntax`, `check`, `compile` and `json`, standing on the runtime and adding
 xenoglyph (for widths) and strand (for JSON), both lazy dependencies. A game that only tells stories imports
 `riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a tool
 asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime
