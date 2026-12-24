@@ -221,7 +221,7 @@ fn lookalike(c: *Checker, u: *const Unit, l: *const ast.Line) Error!void {
     };
     if (who.len == 0) return;
     const id = c.speaker_names.find(u.scope.module, try c.lower(who)) orelse for (c.speakers.items, 0..) |sp, i| {
-        if (sp.display) |d| if (std.ascii.eqlIgnoreCase(d, who)) break sym.idOf(sym.SpeakerId, i);
+        if (std.ascii.eqlIgnoreCase(sp.display, who)) break sym.idOf(sym.SpeakerId, i);
     } else return;
     // over the words and the colon, where the literal is written as it reads (no escape before the colon)
     const plain = piece.span.end - piece.span.start == words.len;

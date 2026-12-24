@@ -85,7 +85,7 @@ fn external(c: *Compiler, x: *const sym.Extern) Error!ExternId {
 fn speaker(c: *Compiler, s: *const sym.Speaker) Error!story.CastId {
     const named = try c.qualified(s.module, s.key);
     const id = try c.arena.print("cast:{s}", .{named});
-    const display = try c.b.line(id, try escaped(c, s.display orelse s.key));
+    const display = try c.b.line(id, try escaped(c, s.display));
     const relation: ?story.LineId = if (s.relation) |r| try c.b.line(try c.arena.print("{s}:who", .{id}), try escaped(c, r)) else null;
     return c.b.castMember(.{
         .name = if (s.extra) "" else named,

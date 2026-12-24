@@ -83,8 +83,9 @@ pub const Value = struct {
 pub const Speaker = struct {
     /// What a speaker matches, in lower case: the cast's id (`dad` for `DAD`), or an extra's words.
     key: []const u8,
-    /// How the character is shown; null for an extra, who is shown as written.
-    display: ?[]const u8,
+    /// How the character is shown: a member of the cast by the name in quotes, an extra by its words as `extras:`
+    /// writes them.
+    display: []const u8,
     relation: ?[]const u8,
     extra: bool,
     module: ModuleId,

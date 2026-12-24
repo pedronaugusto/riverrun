@@ -66,7 +66,7 @@ fn castEntry(c: *Checker, module: sym.ModuleId, e: *const ast.CastEntry) Error!v
 }
 
 fn extra(c: *Checker, module: sym.ModuleId, n: *const ast.Name) Error!void {
-    try speaker(c, .{ .key = try c.lower(n.text), .display = null, .relation = null, .extra = true, .module = module, .span = n.span, .tags = &.{} });
+    try speaker(c, .{ .key = try c.lower(n.text), .display = n.text, .relation = null, .extra = true, .module = module, .span = n.span, .tags = &.{} });
 }
 
 fn speaker(c: *Checker, s: sym.Speaker) Error!void {
