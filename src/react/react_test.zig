@@ -154,6 +154,58 @@ test "a budget changes when a condition is evaluated, never what fires" {
     try expect.equal(@as(usize, 0), (try r.step()).len);
 }
 
+test "a budget never splits a section: its first rule that became true fires, and the others wait" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const pulled = try b.fact(.{ .name = "pulled", .scope = world, .kind = .boolean, .role = .game });
+    const lever = try b.fact(.{ .name = "lever", .scope = world, .kind = .int });
+    for ([_][]const u8{ "puzzle", "echo" }) |name| try rulesSection(&b, name, &.{
+        .{ .name = "first", .when = &.{.of(.fact, pulled.raw())}, .effect = .{ .change = .{ .fact = lever, .by = try b.expr(&.{.of(.int, try b.int(1))}) } } },
+        .{ .name = "also", .when = &.{.of(.fact, pulled.raw())}, .effect = .{ .change = .{ .fact = lever, .by = try b.expr(&.{.of(.int, try b.int(100))}) } } },
+        .{ .name = "last", .when = &.{.of(.fact, pulled.raw())}, .effect = .{ .change = .{ .fact = lever, .by = try b.expr(&.{.of(.int, try b.int(100))}) } } },
+    });
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    for ([_]u32{ 1, 2, 4 }) |budget| {
+        try f.memory.set(f.fact("pulled"), .{ .boolean = false });
+        try f.memory.set(f.fact("lever"), .{ .int = 0 });
+        var r = try Rules.init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{ .budget = budget });
+        defer r.deinit();
+        for (0..6) |_| try expect.equal(@as(usize, 0), (try r.step()).len);
+        try f.memory.set(f.fact("pulled"), .{ .boolean = true });
+        for (0..6) |_| try f.apply(try r.step());
+        // one of each section
+        try expect.equal(@as(i64, 2), f.memory.get(f.fact("lever")).int);
+    }
+}
+
+test "rules settle once none is left to evaluate, whatever the budget" {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const world = try b.scope("world");
+    const x = try b.fact(.{ .name = "x", .scope = world, .kind = .int, .role = .game });
+    const n = try b.fact(.{ .name = "n", .scope = world, .kind = .int });
+    // the first never holds here; the seventy after it each fire once, one a step
+    const above = try b.int(5);
+    try rulesSection(&b, "none", &.{.{ .name = "r", .when = &.{ .of(.fact, x.raw()), .of(.int, above), .of(.gt, 0) }, .effect = .{ .change = .{ .fact = n, .by = try b.expr(&.{.of(.int, try b.int(1000))}) } } }});
+    for (0..70) |k| {
+        var name: [8]u8 = undefined;
+        try rulesSection(&b, try std.mem.print(&name, "s{d}", .{k}), &.{.{ .name = "r", .when = &.{ .of(.fact, x.raw()), .of(.int, try b.int(0)), .of(.gt, 0) }, .effect = .{ .change = .{ .fact = n, .by = try b.expr(&.{.of(.int, try b.int(1))}) } } }});
+    }
+    var f: Fixture = undefined;
+    try f.init(try testing.finish(&b, gpa));
+    defer f.deinit();
+    var r = try Rules.init(gpa, &f.story, f.memory.store(), &f.host, &f.owners, .{ .budget = 1 });
+    defer r.deinit();
+    try expect.equal(@as(u32, 0), try r.settle(&f, Fixture.apply));
+    try f.memory.set(f.fact("x"), .{ .int = 1 });
+    _ = try r.settle(&f, Fixture.apply);
+    try expect.equal(@as(i64, 70), f.memory.get(f.fact("n")).int);
+    try expect.equal(@as(usize, 0), (try r.step()).len);
+}
+
 test "what a rule held is kept in the facts, so a new watch fires nothing twice" {
     var b: Builder = try .init(gpa);
     defer b.deinit();

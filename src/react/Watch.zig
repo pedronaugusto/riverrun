@@ -61,7 +61,8 @@ pub const Error = run.EvalError || facts.SetError || error{
 };
 
 pub const Options = struct {
-    /// The most conditions one step evaluates; null for all that are marked.
+    /// The most conditions one step evaluates, at least one; null for all that are marked. A client that takes more
+    /// of them in the step (`evaluateToo`, as rules do to see a section whole) goes past it by those.
     budget: ?u32 = null,
     /// What answers registered kinds' builtins in the conditions a package adds.
     builtins: ?run.Builtins = null,
@@ -389,24 +390,20 @@ pub fn evaluate(w: *Watch) Error![]const Evaluated {
     if (w.added_since) try w.refreshInterest();
     try w.markChanged();
     errdefer w.again();
-    var budget = w.options.budget orelse std.math.maxInt(u32);
+    var budget = @max(1, w.options.budget orelse std.math.maxInt(u32));
     var stopped: ?usize = null;
     // from the condition the last step's budget stopped at, then round from the first added
     walk: for ([_]bool{ true, false }) |rest| {
         var it = w.marked.iterator(.{});
         while (it.next()) |i| {
             if ((i >= w.from) != rest) continue;
-            const c = &w.conds.items[i];
-            if (c.live) {
+            if (w.conds.items[i].live) {
                 if (budget == 0) {
                     stopped = i;
                     break :walk;
                 }
                 budget -= 1;
-                const cx = w.contextOf(c);
-                const now = try run.eval.condition(cx, c.terms);
-                for (c.thresholds.items) |t| try w.arm(cx, t);
-                try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
+                try w.evaluateOne(i);
             }
             w.marked.unset(i);
             w.unseen.unset(i);
@@ -417,9 +414,31 @@ pub fn evaluate(w: *Watch) Error![]const Evaluated {
     return w.evaluated.items;
 }
 
+/// Evaluates `cond` too in the step `evaluate` began, where the budget left it: for a client that acts only on
+/// conditions seen together. It is then among `evaluated`, after those `evaluate` returned; one not marked is left as
+/// it is. One that fails gives the step up, as `evaluate` does.
+pub fn evaluateToo(w: *Watch, cond: CondId) Error!void {
+    const i = cond.raw();
+    if (!w.marked.isSet(i)) return;
+    errdefer w.again();
+    try w.evaluateOne(i);
+    w.marked.unset(i);
+    w.unseen.unset(i);
+    w.stopped = w.marked.count() > 0;
+}
+
+fn evaluateOne(w: *Watch, i: usize) Error!void {
+    const c = &w.conds.items[i];
+    const cx = w.contextOf(c);
+    const now = try run.eval.condition(cx, c.terms);
+    for (c.thresholds.items) |t| try w.arm(cx, t);
+    try w.evaluated.append(w.gpa, .{ .cond = .fromRaw(@intCast(i)), .holds = now, .user = c.user }); // safe: below a u32 count
+}
+
 /// Whether the budget stopped the last `evaluate` before a condition it was to evaluate, which the next does first:
-/// false where the budget was as many as there were. It is of that walk alone: false before the first and after one
-/// that failed, and neither `finish` nor `again`, nor what changed or was added since, changes it.
+/// false where the budget was as many as there were, or `evaluateToo` took the rest. It is of that walk alone: false
+/// before the first and after one that failed, and neither `finish` nor `again`, nor what changed or was added since,
+/// changes it.
 pub fn more(w: *const Watch) bool {
     return w.stopped;
 }

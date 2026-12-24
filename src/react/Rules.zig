@@ -14,6 +14,8 @@
 //! host applies them, which may make other conditions true, and steps again;
 //! `settle` runs those rounds for a host that applies effects at once,
 //! bounded by a named error so rules that keep firing each other cannot hang.
+//! A budget (`Watch.Options.budget`) never splits a section: once one of its
+//! rules is evaluated, so is every other that is marked, in the same round.
 
 const std = @import("std");
 const facts = @import("../facts.zig");
@@ -101,18 +103,27 @@ pub fn deinit(r: *Rules) void {
 pub fn step(r: *Rules) Error![]const Fired {
     r.fired.clearRetainingCapacity();
     r.watch.met = null;
-    const evaluated = try r.watch.evaluate();
+    r.touched.unsetAll();
+    for (try r.watch.evaluate()) |e| r.touched.set(r.sectionOf(e.user));
     errdefer {
         r.watch.again();
         r.fired.clearRetainingCapacity();
     }
+    // which rule of a section is the first that became true is known once all of those marked are evaluated
+    if (r.watch.more()) {
+        var split = r.touched.iterator(.{});
+        while (split.next()) |si| {
+            const sec = r.sections[si];
+            // the watch holds the rules alone, so each one's condition has the rule's own number
+            for (sec.first..sec.first + sec.len) |ri| try r.watch.evaluateToo(.fromRaw(@intCast(ri))); // safe: below a u32 count
+        }
+    }
+    const evaluated = r.watch.evaluated.items;
     const s = r.watch.story;
     // what the rules hold and how often each fired, kept back until nothing can fail
     var kept: facts.Ahead = .init(r.watch.store, r.watch.arena.allocator());
     // the round's effects are applied one after another, so each is worked out over what those before it leave
     var ahead: facts.Ahead = .init(kept.store(), r.watch.arena.allocator());
-    r.touched.unsetAll();
-    for (evaluated) |e| r.touched.set(r.sectionOf(e.user));
     var holds: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
     for (evaluated) |e| if (e.holds) holds.set(e.user);
     var evaluated_now: std.bit_set.Dynamic = try .initEmpty(r.watch.arena.allocator(), r.rules.len);
@@ -193,13 +204,22 @@ pub fn metAt(r: *const Rules) ?story.At {
     return r.watch.met;
 }
 
-/// Rounds until no rule fires, `apply` given each round's effects to apply before the next.
+/// Rounds until no rule fires and none is left to evaluate, `apply` given each round's effects to apply before the
+/// next. With a budget a round is as many steps as give each marked rule its turn.
 pub fn settle(r: *Rules, user: anytype, comptime apply: fn (@TypeOf(user), []const Fired) anyerror!void) (Error || error{ApplyFailed})!u32 {
     var rounds: u32 = 0;
+    const turns = if (r.watch.options.budget) |b| r.rules.len / @max(1, b) + 1 else 1;
     while (rounds < max_rounds) : (rounds += 1) {
-        const fired = try r.step();
-        if (fired.len == 0) return rounds;
-        apply(user, fired) catch return error.ApplyFailed;
+        var any = false;
+        for (0..turns) |_| {
+            const fired = try r.step();
+            if (fired.len > 0) {
+                any = true;
+                apply(user, fired) catch return error.ApplyFailed;
+            }
+            if (!r.watch.more()) break;
+        }
+        if (!any and !r.watch.more()) return rounds;
     }
     return error.NoFixedPoint;
 }

@@ -891,7 +891,8 @@ What happens when facts change, rather than when a flow is told, is the `react` 
 - **A step reports what it evaluated and what each holds now;** a client keeps what each held before, as rules keep
   it in the facts, so the report survives a save. Nothing allocates in a step once the conditions are added; a
   budget evaluates that many and leaves the rest first in line, so every marked condition has its turn and a budget
-  changes when, never what.
+  changes when, never what: a rules section with one rule evaluated has all of its marked rules evaluated in that
+  step, past the budget where it must, so which of them fires is what it would have been.
 - **`Rules` fires a story's rules sections over a `Watch`.** What each rule last held is kept in the reserved scope
   (`rule.<section>.<rule>`), so a restored save fires nothing twice; a rule true when the story first starts fires
   at the first step. A step is one round and returns the rules that fired with their effects, emitted. One that fails
@@ -900,14 +901,16 @@ What happens when facts change, rather than when a flow is told, is the `react` 
   once, bounded by a named error, `NoFixedPoint`, after 64.
 - **A step in two halves** is for a client of a `Watch` with work of its own that may fail: `evaluate`, then `finish`
   once that work is done, or `again` to give the step up with nothing lost. `more` says whether the budget stopped the
-  last `evaluate` with a condition left, for a client that acts only once every one was seen.
+  last `evaluate` with a condition left, for a client that acts only once every one was seen, and `evaluateToo` takes
+  one the budget left into the step, for a client that acts on some of them together.
 - **A package's own conditions** (cairn's quests) are added to a `Watch` for the thing each is evaluated for, with
   its roles and the facts its builtins read, and given the package's meaning on top: one evaluator for every
   reaction.
 
 ```
 Watch.init(gpa, story, store, host, owners, options) · add(terms, user, for) → cond · remove(cond)
-bump(family, keyed) · step() → evaluated · evaluate() → evaluated · finish() · again() · holds(cond) · markAll()
+bump(family, keyed) · step() → evaluated · holds(cond) · markAll()
+evaluate() → evaluated · evaluateToo(cond) · more() · finish() · again()
 Rules.init(gpa, story, store, host, owners, options) · step() → fired · settle(user, apply) → rounds
 start() · migrate() → fired
 ```
