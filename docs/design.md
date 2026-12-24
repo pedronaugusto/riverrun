@@ -230,7 +230,8 @@ the package that defines the key (`[every week]` names one of a calendar's units
 
 - **Choices:** `*` is offered once, `+` stays; `{ condition }` before the text gates one. A gated choice is still
   returned, marked closed, so a host can show it locked. A gather `-` joins the branches; `- (label)` names it.
-  Nesting is by indentation alone. Choices written together at one depth are one choice point, the first of them
+  A mark needs no space after it, `*Run.`; a `-` before a word is that word's, `-5 degrees`, and a gather's has a
+  space or its `(` after it. Nesting is by indentation alone. Choices written together at one depth are one choice point, the first of them
   on a gather's row or not: `- (ask) * Run.` and then `* Hide.` offer Run and Hide together, and the gather's mark
   says only where the flow rejoins (`-> ask` comes back to the point). A choice on a condition's row (`{ met } *
   Wave.`) is that row's, gated by it as one point of its own.

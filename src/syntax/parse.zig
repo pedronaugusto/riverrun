@@ -736,7 +736,7 @@ const Reader = struct {
         while (r.i < r.lines.len) {
             const s = r.lines[r.i];
             if (s.indent == 0 and (std.mem.startsWith(u8, s.text.text, "==") or isDecl(s.text.text))) break;
-            if (s.indent == 0 and std.mem.startsWith(u8, s.text.text, "= ")) {
+            if (s.indent == 0 and std.mem.startsWith(u8, s.text.text, "=")) {
                 if (try r.subsection()) |sub| try subs.append(r.arena, sub);
                 // what is under a part's rows was read with it: a row left over stands at no level
                 base = 0;
@@ -782,8 +782,8 @@ const Reader = struct {
 
     fn subsection(r: *Reader) Error!?ast.Subsection {
         const l = r.lines[r.i];
-        aegis.assert.invariant(std.mem.startsWith(u8, l.text.text, "= "), "the caller met the subsection's `= ` line");
-        var t = l.text.from(2).trim();
+        aegis.assert.invariant(std.mem.startsWith(u8, l.text.text, "="), "the caller met the subsection's `=` line");
+        var t = l.text.from(1).trim();
         const end = blk: {
             var j: usize = 0;
             while (j < t.text.len and expr.isWord(t.text[j])) j += 1;
@@ -939,8 +939,9 @@ const Reader = struct {
             try r.report(l, "`~` is gone: an effect is written in brackets, `[{s}]`", .{std.mem.trim(u8, t.text[1..], " ")});
             return error.Invalid;
         }
-        if (std.mem.startsWith(u8, t.text, "* ") or std.mem.startsWith(u8, t.text, "+ ")) return .{ .choice = try r.choice(l, under_row) };
-        if (std.mem.eql(u8, t.text, "-") or std.mem.startsWith(u8, t.text, "- ")) return .{ .gather = try r.gather(l, under_row, depth) };
+        if (t.text.len > 0 and (t.text[0] == '*' or t.text[0] == '+')) return .{ .choice = try r.choice(l, under_row) };
+        // a `-` before a word is the word's own, `-5 degrees`
+        if (std.mem.eql(u8, t.text, "-") or std.mem.startsWith(u8, t.text, "- ") or std.mem.startsWith(u8, t.text, "-(")) return .{ .gather = try r.gather(l, under_row, depth) };
         if (t.text.len > 0 and t.text[0] == '{') {
             const close = text_mod.matching(t.text, 0) orelse {
                 try r.report(l, "`{{` is not closed", .{});
@@ -1065,7 +1066,7 @@ const Reader = struct {
 
     fn choice(r: *Reader, l: Line, under_row: Under) Fail!ast.Choice {
         if (l.id.text.len > 0) try r.taken.put(r.arena, l.id.at, {});
-        var t = l.text.from(2).trim();
+        var t = l.text.from(1).trim();
         var cond: ?ast.Expr = null;
         var cond_span: ?source.Span = null;
         if (t.text.len > 0 and t.text[0] == '{') {
@@ -1078,6 +1079,10 @@ const Reader = struct {
                 cond_span = t.to(close + 1).span(r.file);
                 t = t.from(close + 1).trim();
             }
+        }
+        if (t.text.len == 0) {
+            try r.report(l, "a choice is the words the player picks: `{c} Go home.`", .{l.text.text[0]});
+            return error.Invalid;
         }
         const text = try text_mod.parse(r.arena, r.gpa, r.diags, r.file, t);
         return .{ .sticky = l.text.text[0] == '+', .cond = cond, .cond_span = cond_span, .text = text, .body = under_row.stmts };
@@ -1681,6 +1686,8 @@ test "each mark design B refuses is reported where it is written, naming the for
         .{ .text = "== a (quest) [title b]\n", .line = 1, .col = 14, .message = "nothing follows a section's kind on its row: its tags stand in brackets on the rows under it" },
         .{ .text = "== a (pool)\n= b when not { met } Go.\n", .line = 2, .col = 10, .message = "a condition stands whole in its braces, `when { condition }`: `not` is outside them" },
         .{ .text = "facts (life) (kept):\n  met: bool\n", .line = 1, .col = 1, .message = "a facts heading ends with `):`" },
+        .{ .text = "== a\n*\n", .line = 2, .col = 1, .message = "a choice is the words the player picks: `* Go home.`" },
+        .{ .text = "== a\n+ { met }\n  Hi.\n", .line = 2, .col = 1, .message = "a choice is the words the player picks: `+ Go home.`" },
         .{ .text = "== a\n[x]\n- (ask)\n  [t]\n", .line = 3, .col = 1, .message = "nothing can be indented under a gather" },
     };
     for (cases) |case| {
@@ -1699,6 +1706,32 @@ test "each mark design B refuses is reported where it is written, naming the for
             return error.TestMissingDiagnostic;
         }
     }
+}
+
+test "a choice's, a label's and a part's mark needs no space after it, as `==` and `->` need none" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const f = try parseFile(arena.allocator(), gpa, &diags, 0, "a.river",
+        \\==a
+        \\-(ask)
+        \\*Run.
+        \\+{ met }Hide.
+        \\-5 degrees out.
+        \\=b
+        \\  ->a
+    );
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+    const s = f.sections[0];
+    try expect.equal(@as(usize, 4), s.body.len);
+    try std.testing.expectEqualStrings("ask", s.body[0].kind.gather.label.?.text);
+    try std.testing.expectEqualStrings("Run.", s.body[1].kind.choice.text[0].kind.literal);
+    try std.testing.expect(s.body[2].kind.choice.sticky and s.body[2].kind.choice.cond != null);
+    try std.testing.expectEqualStrings("Hide.", s.body[2].kind.choice.text[0].kind.literal);
+    try std.testing.expectEqualStrings("-5 degrees out.", s.body[3].kind.line.text[0].kind.literal);
+    try std.testing.expectEqualStrings("b", s.subsections[0].name.text);
 }
 
 test "a row nests as deep as rows do, and one deeper is refused" {

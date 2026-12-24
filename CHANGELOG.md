@@ -150,6 +150,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   of the host's an error. `check.Schema.open` says so.
 - A quoted text in a condition holds any mark: `{ title = "Dr: Who" }`, `{ title = "a}b" }` and one with ` as ` in it
   were read as if the mark were the row's.
+- `*Run.`, `+Run.`, `-(ask)` and `=part`, with no space after the mark, are the choice, the label and the part they say,
+  as the grammar has them; each was narration, said to the player. A choice with no words is refused.
 
 ## [0.1.1] - 2026-12-20
 
