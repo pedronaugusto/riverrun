@@ -146,6 +146,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   no warning that nothing calls it or reaches what follows them.
 - A row that runs off its end with a condition or a value before its words is reported once.
 - A role that is a `one of` is said by its value's name in a line, as any fact is; it was said as nothing.
+- A host with no tag schema has its own tags carried unchecked beside the packages it joins: a package's keys made each
+  of the host's an error. `check.Schema.open` says so.
 
 ## [0.1.1] - 2026-12-20
 

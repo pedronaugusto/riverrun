@@ -254,7 +254,8 @@ It is Zig, not a data file, because a package's kinds and checks are functions: 
   its value (`.none` for a mark, `.number`, `.word`, `.text`, `.words` for a fixed list, `.values_of` a fact's
   values, `.section` a section of the story) and how many (`.count`: `.one`, `.many`, or `.any` for a key that is
   also a mark). A key on a section whose value is a section may be `.leads`: when the section ends, the game goes on
-  to the one it names ([chapter 8](08-pools.md) has one).
+  to the one it names ([chapter 8](08-pools.md) has one). Without a schema the game's tags are carried unchecked;
+  a package's are still held to its own.
 - `delivery`: the key a speaker's delivery fills, `ADA (without looking up):`. Without one, a delivery is refused.
 - `things`: the ids of the game's things, by kind. A kind not listed takes any id, so a game without a list of its
   things still builds.

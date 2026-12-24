@@ -65,7 +65,7 @@ pub fn check(c: *Checker, module: sym.ModuleId, from: ?sym.SectionId, part: ?u16
                 continue;
             },
             .unknown => {
-                if (!try notAction(c, module, tag)) try c.err(tag.key.span, "`{s}` is not a tag the game knows", .{tag.key.text});
+                if (!try notAction(c, module, tag) and !schema.open) try c.err(tag.key.span, "`{s}` is not a tag the game knows", .{tag.key.text});
                 continue;
             },
         };

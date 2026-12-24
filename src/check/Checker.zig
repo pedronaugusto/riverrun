@@ -91,6 +91,9 @@ pub const Builtin = sym.Builtin;
 /// what its values are.
 pub const Schema = struct {
     keys: []const Key,
+    /// Whether a host's tag with a key not listed is carried unchecked, as with no schema: what a host that gives
+    /// none has once its packages' keys are joined in.
+    open: bool = false,
 
     /// Where a tag stands.
     pub const Place = enum { cast, section, part, line, choice };

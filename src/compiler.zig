@@ -208,7 +208,8 @@ pub fn join(comptime vocabulary: type) Joined {
         distinct(options.kinds, keys);
         commandsDistinct(running);
         if (options.schema == null and keys.len == 0) return .{ .options = options, .passes = passes, .running = running };
-        const schema: check.Schema = .{ .keys = keys };
+        // a host that gives no schema has its own tags carried unchecked, whatever its packages add
+        const schema: check.Schema = .{ .keys = keys, .open = if (options.schema) |s| s.open else true };
         options.schema = &schema;
         return .{ .options = options, .passes = passes, .running = running };
     }
@@ -273,6 +274,27 @@ test "a vocabulary's packages are joined after the host's own" {
     try std.testing.expectEqualStrings("calendar", v.options.kinds[0].name);
     try std.testing.expectEqualStrings("tide", v.passes[0].name);
     try std.testing.expect(!overlap(.{ .line = true }, .{ .section = true, .part = true }));
+}
+
+test "a host with no schema has its own tags carried unchecked beside its packages' keys" {
+    const Vocabulary = struct {
+        pub const options: check.Options = .{};
+        pub const packages: []const Package = &.{.{ .keys = &.{.{ .name = "every", .on = .{ .section = true }, .value = .number }} }};
+    };
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: syntax.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const file = try syntax.parse(arena.allocator(), gpa, &diags, 0, "a.river",
+        \\== a
+        \\  [mood calm] [every week]
+        \\-> end
+    );
+    var checked = try check.run(gpa, &diags, &.{file}, (comptime join(Vocabulary)).options);
+    defer checked.deinit();
+    try expect.equal(@as(usize, 1), diags.list.items.len);
+    try std.testing.expectEqualStrings("`every` takes a number: `week` is not one", diags.list.items[0].message);
 }
 
 test {
