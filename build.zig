@@ -85,6 +85,12 @@ pub const ProgramOptions = struct {
 pub fn addProgram(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions) *std.Build.Step.Compile {
     const runtime = dep.module("riverrun");
     if (!forBuilding(b, runtime)) std.debug.panic("riverrun's program is built with riverrun asked by `riverrun.building(b)`, for the machine doing the building", .{});
+    return programOf(b, dep, options);
+}
+
+// The program of the riverrun instance `dep`, built as that instance is.
+fn programOf(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions) *std.Build.Step.Compile {
+    const runtime = dep.module("riverrun");
     const target = runtime.resolved_target.?;
     const optimize = runtime.optimize.?;
     // fetched on first use, after which the build runs again with them; until then, a program never built
@@ -241,9 +247,9 @@ pub fn dev(b: *std.Build, kit: type) void {
     test_step.dependOn(&b.addRunArtifact(compiler_tests).step);
     test_step.dependOn(&b.addRunArtifact(toolsTests(b, package, shakedown, filters) orelse return).step);
     test_step.dependOn(&b.addRunArtifact(storyTests(b, target, optimize, filters) orelse return).step);
-    docs(b, test_step);
-    manualTests(b, test_step);
-    programTests(b, test_step);
+    docs(b, package, test_step);
+    manualTests(b, package, kit.preflight.toolTarget(b), test_step);
+    programTests(b, package, test_step);
     kit.preflight.addCi(b, p, .{ .tests = test_step });
 }
 
@@ -276,18 +282,32 @@ fn toolsTests(b: *std.Build, package: *std.Build.Dependency, shakedown: *std.Bui
     });
 }
 
-// The program as a writer runs it: a story with problems, each printed in the one form and the status 1; a story
-// with lines and choices that have no id, under `tag --check`.
-fn programTests(b: *std.Build, test_step: *std.Build.Step) void {
-    const river = b.dependency("riverrun", building(b));
-    const p = river.builder;
+// The tests' vocabulary, its package's compiler side on the riverrun instance `dep`; null until the compiler's lazy
+// dependencies are fetched.
+fn testVocabulary(b: *std.Build, dep: *std.Build.Dependency) ?ProgramOptions {
+    const p = dep.builder;
+    const runtime = dep.module("riverrun");
     const stall = b.createModule(.{
         .root_source_file = p.path("tools/testdata/stall.zig"),
-        .target = building(b).target,
-        .optimize = building(b).optimize,
-        .imports = &.{ .{ .name = "riverrun-compiler", .module = compiler(river) orelse return }, .{ .name = "riverrun", .module = river.module("riverrun") } },
+        .target = runtime.resolved_target,
+        .optimize = runtime.optimize,
+        .imports = &.{ .{ .name = "riverrun-compiler", .module = compiler(dep) orelse return null }, .{ .name = "riverrun", .module = runtime } },
     });
-    const program = addProgram(b, river, .{ .vocabulary = p.path("tools/testdata/vocabulary.zig"), .packages = &.{.{ .name = "stall-compiler", .module = stall }} });
+    return .{
+        .vocabulary = p.path("tools/testdata/vocabulary.zig"),
+        .packages = b.allocator.dupe(std.Build.Module.Import, &.{.{ .name = "stall-compiler", .module = stall }}) catch @panic("OOM"),
+    };
+}
+
+// The program as a writer runs it: a story with problems, each printed in the one form and the status 1; a story
+// with lines and choices that have no id, under `tag --check`.
+fn programTests(b: *std.Build, package: *std.Build.Dependency, test_step: *std.Build.Step) void {
+    const river = b.dependency("riverrun", building(b));
+    const p = river.builder;
+    const program = addProgram(b, river, testVocabulary(b, river) orelse return);
+    // Its sources for the target asked for as well, which the lint reads the types of on every machine and
+    // each target's check compiles: the one the tests run is for the machine doing the building.
+    b.step("program", "Compile the riverrun program for the target asked for").dependOn(&programOf(b, package, testVocabulary(b, package) orelse return).step);
     const refused = addCheck(b, program, &.{p.path("tools/testdata/refused.river")}, .{});
     refused.expectExitCode(1);
     refused.expectStdOutMatch("refused.river:3:1-3:5: error: `MUMM` is not a speaker: speakers come from `cast:` and `extras:`\n");
@@ -387,12 +407,12 @@ const documented = struct {
 
 // The documentation's stories checked by `riverrun check`, as a game's build checks one, and its documents' story
 // blocks found among them.
-fn docs(b: *std.Build, test_step: *std.Build.Step) void {
+fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) void {
     const river = b.dependency("riverrun", building(b));
     const p = river.builder;
     const program = addProgram(b, river, .{ .vocabulary = p.path("docs/examples/vocabulary.zig") });
     for (documented.stories) |story| test_step.dependOn(&addCheck(b, program, &.{p.path(story)}, .{}).step);
-    test_step.dependOn(&b.addRunArtifact(addExcerptsTest(b, river, .{ .package = p, .stories = &documented.stories, .documents = &documented.documents, .sources = &.{manual.game}, .texts = &.{manual.design} }) orelse return).step);
+    test_step.dependOn(&b.addRunArtifact(addExcerptsTest(b, told, .{ .package = p, .stories = &documented.stories, .documents = &documented.documents, .sources = &.{manual.game}, .texts = &.{manual.design} }) orelse return).step);
 }
 
 /// riverrun's manual: its chapters, the stories they show, the runs of the program they show, and the story shown
@@ -497,7 +517,7 @@ fn embedEach(b: *std.Build, files: *std.Build.Step.WriteFile, root: *std.ArrayLi
 
 // The manual's stories checked, each printing nothing; its runs pinned; what its chapters show held to them: in the
 // test step, and alone in `manual-test`. `bay manual` installs the program its stories are written for.
-fn manualTests(b: *std.Build, tests: *std.Build.Step) void {
+fn manualTests(b: *std.Build, told: *std.Build.Dependency, host: std.Build.ResolvedTarget, tests: *std.Build.Step) void {
     const river = b.dependency("riverrun", building(b));
     const p = river.builder;
     const program = addProgram(b, river, .{ .vocabulary = p.path(manual.vocabulary) });
@@ -516,8 +536,8 @@ fn manualTests(b: *std.Build, tests: *std.Build.Step) void {
     for (manual.runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
         if (std.mem.endsWith(u8, a, ".river")) stories.append(b.allocator, b.pathJoin(&.{ r.dir, a })) catch @panic("OOM");
     };
-    test_step.dependOn(&gameBuild(b, p).step);
-    const excerpts = addExcerptsTest(b, river, .{
+    test_step.dependOn(&gameBuild(b, p, host).step);
+    const excerpts = addExcerptsTest(b, told, .{
         .package = p,
         .stories = stories.items,
         .documents = &manual.documents,
@@ -533,7 +553,7 @@ fn manualTests(b: *std.Build, tests: *std.Build.Step) void {
 // The manual's game's build compiled, its `build` with riverrun's build as a game's build imports it, and never run:
 // so the rows the README and chapter 7 show of it are what a game's build can write. The build runner's table of
 // packages, which `b.dependency` reads, is empty here, as nothing runs.
-fn gameBuild(b: *std.Build, p: *std.Build) *std.Build.Step.Compile {
+fn gameBuild(b: *std.Build, p: *std.Build, host: std.Build.ResolvedTarget) *std.Build.Step.Compile {
     const files = b.addWriteFiles();
     const root = files.add("game_build.zig",
         \\//! A game's build, compiled and never run.
@@ -548,7 +568,7 @@ fn gameBuild(b: *std.Build, p: *std.Build) *std.Build.Step.Compile {
     );
     const riverrun = b.createModule(.{ .root_source_file = p.path("build.zig") });
     const game = b.createModule(.{ .root_source_file = p.path(manual.game), .imports = &.{.{ .name = "riverrun", .module = riverrun }} });
-    return b.addObject(.{ .name = "game-build", .root_module = b.createModule(.{ .root_source_file = root, .target = b.graph.host, .imports = &.{.{ .name = "game", .module = game }} }) });
+    return b.addObject(.{ .name = "game-build", .root_module = b.createModule(.{ .root_source_file = root, .target = host, .imports = &.{.{ .name = "game", .module = game }} }) });
 }
 
 /// A run of the `riverrun` program that a package's documents show in a ```console block, pinned by its tests: what
@@ -624,7 +644,7 @@ pub const ExcerptsOptions = struct {
 /// A test that every story a package's documents show is rows of one of its checked stories, one after another as
 /// written, so what the documents show is what `addCheck` checked; that every run they show is shown whole, as
 /// `addShownRuns` pins it, and every refused story as the run refuses it; and that a story shown tagged is what
-/// `riverrun tag` writes. `dep` is riverrun asked by `building(b)`.
+/// `riverrun tag` writes. The test is built for the target `dep`, any instance of riverrun, was asked with.
 pub fn addExcerptsTest(b: *std.Build, dep: *std.Build.Dependency, options: ExcerptsOptions) ?*std.Build.Step.Compile {
     const kit = tools(dep) orelse return null;
     const files = b.addWriteFiles();
