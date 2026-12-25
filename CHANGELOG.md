@@ -67,7 +67,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   they are the facts whose `role` is `.moment`.
 - `Play.entered` and `Play.told_in` are gone, and `Play.stacked` holds what each interruption the flow is within goes
   back to, the innermost last: a scene still to be told, or null for what was begun before it.
-  `Session.interruptions` says how many the flow is within.
+  `Session.interruptions` says how many the flow is within. A `Play` made field by field, and not by `Play.init`, needs
+  its private `choosing_arena`.
 
 ### Added
 
