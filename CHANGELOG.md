@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
 ### Fixed
 
 - riverrun compiles for 32-bit targets, WebAssembly among them, where 0.2.0 stopped at an alignment error.
