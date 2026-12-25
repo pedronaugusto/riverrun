@@ -139,7 +139,7 @@ pub const Changes = struct {
     pub fn readByAll(c: *const Changes, fact: FactId) bool {
         var at = c.readers.first;
         while (at) |node| : (at = node.next) {
-            const reader: *const Reader = @fieldParentPtr("node", node); // safe: `join` takes a reader's node alone
+            const reader: *const Reader = @alignCast(@fieldParentPtr("node", node)); // safe: `join` takes a reader's node alone
             if (c.changedSince(fact, reader.read)) return false;
         }
         return true;
