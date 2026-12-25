@@ -10,30 +10,64 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `cast:harbour.ada:who`, as its name in the graph is; the root module's keep `cast:ada`. Two modules may each declare
   a speaker of one name. A translation of a story with modules moves those ids.
 - `facts.SetError` has `NotUtf8`: a text fact holds UTF-8 alone, so a scope that is saved can always be restored. A
-  query that answers with a text that is not UTF-8 stops the story with `QueryWrongKind`, as one past `max_text` does.
+  query that answers with a text that is not UTF-8 stops the story with `QueryWrongKind`, as one past `max_text`
+  does. The errors of whatever sets a fact have it too, and a `switch` that lists them all names it
+  (`facts.Memory.set`, `facts.Memory.setKey`, `facts.Store.VTable.set`, `facts.Store.VTable.setKey`,
+  `facts.Store.set`, `facts.Store.setKey`, `facts.apply`, `run.text.Error`, `run.Session.Error`, `react.Rules.Error`,
+  `react.Rules.init`, `react.Rules.migrate`, `react.Rules.settle`, `react.Rules.start`, `react.Rules.step`,
+  `react.Watch.Error`, `react.Watch.add`, `react.Watch.bump`, `react.Watch.holds`, `react.Watch.step`,
+  `Play.Failure`).
 - Effects handed over together happen in the order written: each is worked out over what those before it leave, in a
   row, under a line, in a rule, and among the rules of one round. `[a = 1] [b = a]` sets both to 1, where `b` was
   given what `a` held before.
-- `run.text.fill` works out the slots and moves nothing, with no `Alternatives` to pass; `run.text.write` gives the
-  words with the slots they were written from (`Worded`), and `run.text.move` moves those on. `run.text.render` does
-  all three.
-- A pool that gives more than eight candidates at once is refused where it is written, by `Builder.section` and by a
-  story's reader, with `PickTooLarge`; `run.Error` no longer has it. The bound is `story.max_pick`.
+- `run.text.fill` works out the slots and moves nothing, with no `run.text.Alternatives` to pass: that type is gone.
+  `run.text.write` gives the words with the slots they were written from (`Worded`), and `run.text.move` moves those
+  on. `run.text.render` does all three. Where `fill` took `.keep` (`run.text.Alternatives.keep`) it is called without
+  it; where it took `.move` (`run.text.Alternatives.move`), `run.text.move` is called once the words are said.
+- A pool that gives more than eight candidates at once is refused where it is written, by `story.Builder.section` and
+  by a story's reader, with `PickTooLarge`; the bound is `story.max_pick`. `run.Error` no longer has it, so a
+  `switch` over a session's or a play's errors drops it (`run.Session.choose`, `run.Session.cursor`,
+  `run.Session.flowAt`, `run.Session.held`, `run.Session.interrupt`, `run.Session.metAt`, `run.Session.next`,
+  `run.Session.offerAgain`, `run.Session.outcome`, `run.Session.start`, `run.Session.stop`, `run.Session.told`,
+  `run.Session.toldEffects`, `Play.Stop.failure`, `transcript.describe`).
+- `story.BuildError` has `TooManyValues`, for an expression that holds more than 64 values at once, and `story.Error`
+  and it have `PickTooLarge` and `TooManyBlocks`, for a story of more than 256 blocks. A `switch` that lists every
+  error of building, compiling or loading a story names them (`compile.Compiler.Error`, `compile.Compiler.back`,
+  `compile.Compiler.choiceList`, `compile.Compiler.define`, `compile.Compiler.effectList`, `compile.Compiler.err`,
+  `compile.Compiler.escaped`, `compile.Compiler.expr`, `compile.Compiler.exprAt`, `compile.Compiler.node`,
+  `compile.Compiler.place`, `compile.Compiler.qualified`, `compile.Compiler.refuse`, `compile.Compiler.tags`,
+  `compile.Error`, `compile.Pass.run`, `compile.condition`, `compile.run`, `Manuscript.build`, `Manuscript.compile`,
+  `trial.Fault.unbuilt`, `trial.Fault.unloaded`, `walk.LoadError`, `walk.Loaded.init`, `story.Builder.block`,
+  `story.Builder.builtinCall`, `story.Builder.bytes`, `story.Builder.candidate`, `story.Builder.castMember`,
+  `story.Builder.choiceList`, `story.Builder.effectList`, `story.Builder.enumeration`, `story.Builder.expr`,
+  `story.Builder.externFn`, `story.Builder.fact`, `story.Builder.init`, `story.Builder.int`, `story.Builder.line`,
+  `story.Builder.literal`, `story.Builder.node`, `story.Builder.refKind`, `story.Builder.reserve`,
+  `story.Builder.scope`, `story.Builder.sinceChanged`, `story.Builder.stamp`, `story.Builder.state`,
+  `story.Builder.stringBytes`, `story.Builder.tagList`, `story.Builder.text`, `story.Builder.thing`,
+  `story.Builder.visits`, `story.Story.init`, `story.Strings.init`).
 - Saved cursors are version 3, and `Session.restoreCursors` refuses those of versions 1 and 2 with
   `UnsupportedVersion`: a host whose players hold them starts the section again. Facts' snapshots are unchanged.
-- `Session.speaker` takes an arena, where a name with a mark a template escapes is written, and may run out of memory.
+- `run.Session.speaker` takes an arena, where a name with a mark a template escapes is written, and may run out of
+  memory.
 - `run.RefLookup` is made with `RefLookup.init(gpa, &story, &host)` once the things are resolved, and freed with
   `deinit`: it finds a thing in the same time however many the story names, where each key saved or restored looked
-  through them all.
-- `Story.condition` is `Story.conditions`, one `Conditions` for a package's block, whose `check` takes each condition
-  the block names: `var conditions = s.conditions(); try conditions.check(range)`. Together they are checked in time as
-  the story's size, however many the block names.
+  through them all. Its fields `run.RefLookup.story` and `run.RefLookup.host` are gone.
+- `story.Story.condition` is `story.Story.conditions`, one `Conditions` for a package's block, whose `check` takes
+  each condition the block names: `var conditions = s.conditions(); try conditions.check(range)`. Together they are
+  checked in time as the story's size, however many the block names.
 - `check.symbols.Speaker.display` is always given: an extra's is its words as `extras:` writes them, where it was null.
-- `check.Checked.value_first` holds a `check.symbols.ValueFirst` for each row that begins with a value: the line its id
-  and its tags are given to, and its words, which were all it held.
+- `check.Checked.value_first`, and `check.Checker.value_first` before it, hold a `check.symbols.ValueFirst` for each
+  row that begins with a value: the line its id and its tags are given to, and its words, which were all they held.
 - A `(moment)` lasts until every `Watch` over the store has seen it, where the first to step ended it for the others: a
   host steps each `Watch` and `Rules` it keeps, or lets it go with `deinit`, and lets each go before the store. One
   kept and never stepped keeps every moment on.
+- `facts.Changes` has two fields more, `restored` and `readers`, and `facts.Memory` one, `cleared`, which their
+  `init` makes: a store of the host's own makes its `Changes` with `Changes.init`, not field by field.
+- `react.Watch.moments` is gone, as a `react.Watch` keeps which moments are over apart from the story's list of them:
+  they are the facts whose `role` is `.moment`.
+- `Play.entered` and `Play.told_in` are gone, and `Play.stacked` holds what each interruption the flow is within goes
+  back to, the innermost last: a scene still to be told, or null for what was begun before it.
+  `Session.interruptions` says how many the flow is within.
 
 ### Added
 
