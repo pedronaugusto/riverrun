@@ -330,7 +330,8 @@ const gone: Found = .{ .node = null, .lost = true };
 const Position = struct { node: ?NodeId, effect_at: u32, lost: bool };
 
 const Trail = struct {
-    after: u64,
+    /// The line or the choice the first step comes after; null at the section's start.
+    after: ?story.LineId,
     candidate: []const u8,
     /// Each step's way out of the one before it, then its kind.
     steps: []const u8,
@@ -355,16 +356,16 @@ const Trail = struct {
 
     // What the trail's first step is reached from, in this story: where that leads now.
     fn start(t: Trail, s: *const story.Story, places: *const Places, section: SectionId) union(enum) { none, goes_to: ?NodeId } {
-        if (t.after == 0) {
+        const after = t.after orelse {
             if (t.candidate.len == 0) return .{ .goes_to = s.section(section).entry };
             const c = candidateNamed(s, section, t.candidate) orelse return .none;
             return .{ .goes_to = s.candidate(c).entry };
-        }
+        };
         for (places.order[section.raw()].items) |n| switch (s.node(.fromRaw(n)).step) {
-            .line => |x| if (s.text(x.text).line.raw() == t.after) return .{ .goes_to = x.next },
+            .line => |x| if (s.text(x.text).line.eql(after)) return .{ .goes_to = x.next },
             .choices => |x| for (0..x.choices.len) |k| {
                 const c = s.choice(x.choices.start + @as(u32, @intCast(k))); // safe: below max_choices
-                if (s.text(c.text).line.raw() == t.after) return .{ .goes_to = if (t.steps[0] == 0) x.next else c.target };
+                if (s.text(c.text).line.eql(after)) return .{ .goes_to = if (t.steps[0] == 0) x.next else c.target };
             },
             else => {},
         };
@@ -433,7 +434,7 @@ const Reader = struct {
     }
 
     fn trail(r: *Reader) RestoreError!Trail {
-        const after = try r.int(u64);
+        const after: ?story.LineId = story.LineId.fromRaw(try r.int(u64)) catch null; // zero: from the section's start
         const candidate = try r.str();
         const steps = try r.int(u32);
         if (steps == 0 or steps > (r.b.len - r.at) / 2) return error.BadCursors;
