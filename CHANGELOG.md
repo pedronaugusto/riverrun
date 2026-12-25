@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Breaking
 
 - A speaker a module declares has its words in the string table under its qualified name, `cast:harbour.ada` and
@@ -89,6 +91,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `facts.Reader`: whether every reader of a store has read a fact's latest change.
 - `Session.endedIn`: the section a flow ended in, for a host whose mechanic goes on from there; one whose last step is
   a call ended where it called.
+
+### Changed
+
+- Pins aegis 0.6.0, xenoglyph 0.7.0, strand 0.18.0 and ensign 0.5.0.
 
 ### Fixed
 
