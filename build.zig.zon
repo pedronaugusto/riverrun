@@ -3,7 +3,7 @@
     .version = "0.2.1",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x77d14396734f38ea,
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "README.md", "LICENSE", "CHANGELOG.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "docs/manual/stories", "docs/manual/mistakes", "README.md", "LICENSE", "CHANGELOG.md" },
     .dependencies = .{
         .aegis = .{
             .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.6.0#4316d55f13214f2c2ede08677e947c0dd57b1993",

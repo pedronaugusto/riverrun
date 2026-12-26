@@ -4,6 +4,17 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Added
+
+- The package carries the manual's stories and mistakes (`docs/manual/stories`, `docs/manual/mistakes`), and its
+  build the runs the manual shows, `manual_runs`, for a package that adds to riverrun's program.
+
+### Changed
+
+- A package that stands on another riverrun than the story's is refused with what to do where the two are pinned at
+  different commits: pin the riverrun it pins.
+- The README's fetch line names the release.
+
 ## [0.2.1] - 2026-12-25
 
 ### Fixed

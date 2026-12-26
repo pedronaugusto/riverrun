@@ -4,6 +4,11 @@ river is the language a game's story is written in: who says what, on what condi
 where the story goes next. This manual teaches it to a writer, in the order a writer needs it. It starts with a page
 of words and a play of it, and every chapter ends with something you can run.
 
+riverrun alone is dialogue, choices, facts and rules. Quests are [cairn](https://github.com/pedronaugusto/cairn), and
+a game's time is [tide](https://github.com/pedronaugusto/tide). Take either, both or neither. The game in
+[cairn's docs/game](https://github.com/pedronaugusto/cairn/tree/main/docs/game) has all three: `zig build` there makes
+one `riverrun` program that plays every chapter, with the chapters' stories beside it.
+
 1. [A page of words](01-a-page-of-words.md): lines, narration, the cast, extras, comments, a section and its end.
 2. [Choices](02-choices.md): `*` and `+`, choices under choices, gathers and labels, `->`.
 3. [Remembering: facts and conditions](03-remembering.md): facts, scopes, conditions on rows and choices, words
@@ -55,8 +60,10 @@ linked from this index by its URL. Every chapter is listed in `manual.documents`
 [stories/vocabulary.zig](stories/vocabulary.zig): its tags (`music`, `picture`, `sound`, `pause`, `marked`,
 `delivery`, and a night of rooms' `rooms`, `hours`, `pool` and `then`), the delivery's key, the ids of its things
 and the width of its lines and choices. A chapter that needs another tag adds it there, with a comment saying what
-the game does with it. Chapters 10 and 11 write for the same game with their package added, each in a vocabulary of
-its own in its repository (`docs/manual/stories/vocabulary.zig`), shown whole in the chapter.
+the game does with it. Chapters 10 and 11 write for the same game with their package added, each in the vocabulary of the
+small game in its repository (`docs/game/src/vocabulary.zig`), and open with what puts the package in. cairn's game
+has the tags of this vocabulary too, and cairn's test step plays every chapter's runs with it: a tag added here is
+added there.
 
 **The running story.** The ferry at Hollin: Ada, who keeps it; Otto, a pedlar; a boy; the player, who wants to
 cross at night. Chapter 1 is its landing; each chapter after grows it by what it teaches (choices, facts, tags and
@@ -73,7 +80,7 @@ indented in the block.
 
 **Runs.** A ` ```console ` block is one run of the program: its first row `$ riverrun …`, exactly as a writer
 types it in the story's folder, and under it everything the run prints to standard output, whole. Each run is a row
-of `manual.runs` in `build.zig`: the folder, the arguments, the file beside the story that holds what it printed
+of `manual_runs` in `build.zig`: the folder, the arguments, the file beside the story that holds what it printed
 (`ferry.transcript` for a play, `ferry.diagnostics` for a check), and its exit status. The test step runs each with
 nothing on standard input and holds its output to that file byte for byte and its status to the one written; the
 excerpts test holds each console block to the run of that command whose output it shows, whole, and fails on a run
@@ -95,7 +102,7 @@ fails the block until it is changed too; the README's build is held to the same 
 
 **Text.** A ` ```text ` block is consecutive rows of a text the repository keeps, the grammar of
 [docs/design.md](../design.md), or of what a pinned run printed: chapter 14's grammar is the design's, and chapter
-12 quotes a row of a diagnostic.
+12 quotes a row of a diagnostic. The lines that fetch a package, in chapters 10 and 11, are its README's.
 
 Every fenced block of a chapter is one of these kinds, and the excerpts test fails on a block of any other language,
 or of none, so nothing is shown that the test step does not hold.

@@ -206,7 +206,7 @@ fn standsOn(b: *std.Build, p: std.Build.Module.Import, runtime: *std.Build.Modul
         const m = seen.keys()[i];
         for (m.import_table.keys(), m.import_table.values()) |name, imported| {
             const own = if (std.mem.eql(u8, name, "riverrun")) runtime else if (std.mem.eql(u8, name, "riverrun-compiler")) river else null;
-            if (own != null and own.? != imported) std.debug.panic("`{s}` stands on another riverrun than the story's: ask its package by `riverrun.building(b)`", .{p.name});
+            if (own != null and own.? != imported) std.debug.panic("`{s}` stands on another riverrun than the story's: ask its package by `riverrun.building(b)`, and pin the riverrun it pins", .{p.name});
             seen.put(b.allocator, imported, {}) catch @panic("OOM");
         }
     }
@@ -250,6 +250,9 @@ pub fn dev(b: *std.Build, kit: type) void {
     docs(b, package, test_step);
     manualTests(b, package, kit.preflight.toolTarget(b), test_step);
     programTests(b, package, test_step);
+    // The compiler and the tools made here first, so what they stand on is fetched for the consumer's build.
+    if (tools(package) == null) return;
+    kit.preflight.addConsumerCheck(b, p, .{ .package = "riverrun", .program = p.path("ci/consumer.zig"), .functions = &.{ "compiler", "tools" } });
     kit.preflight.addCi(b, p, .{ .tests = test_step });
 }
 
@@ -415,8 +418,54 @@ fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) 
     test_step.dependOn(&b.addRunArtifact(addExcerptsTest(b, told, .{ .package = p, .stories = &documented.stories, .documents = &documented.documents, .sources = &.{manual.game}, .texts = &.{manual.design} }) orelse return).step);
 }
 
-/// riverrun's manual: its chapters, the stories they show, the runs of the program they show, and the story shown
-/// before and after `riverrun tag`. Every story under `stories/` checks and prints nothing; every story under
+/// The runs the manual shows, for a package that adds to riverrun's program.
+pub const manual_runs = [_]ShownRun{
+    .{ .dir = "docs/manual/stories/01", .args = &.{ "play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/01", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/02", .args = &.{ "play", "-i", "1", "-i", "2", "-i", "2", "-i", "3", "-i", "2", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/02", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/03", .args = &.{ "play", "--set", "rain = easing", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/03", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/04", .args = &.{ "play", "--set", "rain = easing", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/04", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/05", .args = &.{ "play", "--from", "crossing", "--set", "carrying = lantern", "--set", "trust = 1", "-i", "2", "-i", "1", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/05", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/mistakes/05/jump", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics" },
+    .{ .dir = "docs/manual/stories/06", .args = &.{ "play", "--set", "rain = easing", "--set", "coins = 1", "-i", "3", "-i", "3", "-i", "1", "-i", "1", "-i", "4", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/stories/06", .args = &.{ "play", "--from", "crossing", "--set", "trust = 1", "-i", "2", "-i", "1", "ferry.river" }, .output = "crossing.transcript" },
+    .{ .dir = "docs/manual/stories/06", .args = &.{ "tag", "--check", "bank.river" }, .output = "bank.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/06/tagged", .args = &.{ "check", "--release", "bank.river" }, .output = "bank.diagnostics" },
+    .{ .dir = "docs/manual/stories/06/tagged", .args = &.{ "play", "-i", "1", "bank.river" }, .output = "bank.transcript" },
+    .{ .dir = "docs/manual/stories/07", .args = &.{ "play", "--set", "rain = easing", "--set", "coins = 1", "--set", "crossings_left() = 1", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/07", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/07/fair", .args = &.{ "check", "fair.river", "stall.river" }, .output = "fair.diagnostics" },
+    .{ .dir = "docs/manual/mistakes/07/fair", .args = &.{ "check", "fair.river", "stall.river" }, .output = "fair.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/07/fair", .args = &.{ "play", "--set", "owes(miller) = 3", "--set", "price(needles) = 2", "--wait", "21", "-i", "1", "fair.river", "stall.river" }, .output = "fair.transcript" },
+    .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "--set", "rain = easing", "--set", "near = otto, boy", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "-i", "1", "inn.river" }, .output = "inn.transcript" },
+    .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "--from", "inn_night", "--set", "room = taproom", "--set", "hour = 22", "--set", "stood_a_drink = true", "inn.river" }, .output = "night.transcript" },
+    .{ .dir = "docs/manual/mistakes/08", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/09", .args = &.{ "play", "--set", "rain = pouring", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
+    .{ .dir = "docs/manual/mistakes/09", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/mistakes/12", .args = &.{ "check", "toll.river" }, .output = "toll.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/mistakes/12/limits", .args = &.{ "check", "stall.river" }, .output = "stall.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/12", .args = &.{ "check", "--release", "toll.river" }, .output = "release.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/12/round", .args = &.{ "play", "-i", "3", "toll.river" }, .output = "toll.transcript", .status = 4 },
+    .{ .dir = "docs/manual/stories/12/draft", .args = &.{ "check", "toll.river" }, .output = "toll.diagnostics" },
+    .{ .dir = "docs/manual/stories/12/draft", .args = &.{ "play", "--set", "coins = 1", "--script", "toll.play", "toll.river" }, .output = "toll.transcript", .status = 1 },
+    .{ .dir = "docs/manual/stories/12", .args = &.{ "play", "--set", "coins = 1", "--script", "toll.play", "toll.river" }, .output = "toll.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--set", "at_table = ada, boy", "-i", "1", "-i", "1", "-i", "1", "-i", "1", "supper.river" }, .output = "supper.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--set", "coins = 2", "-i", "2", "-i", "2", "-i", "3", "day.river" }, .output = "day.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", "1", "-i", "1", "-i", "1", "-i", "2", "confession.river" }, .output = "confession.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", "2", "confession.river" }, .output = "quiet.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--script", "storm.play", "storm.river" }, .output = "storm.transcript" },
+    .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", ":set thunder = true", "-i", "1", "-i", "true", "storm.river" }, .output = "saved.transcript" },
+    .{ .dir = "docs/manual/stories/14", .args = &.{ "check", "card.river", "fair.river" }, .output = "card.diagnostics" },
+    .{ .dir = "docs/manual/stories/14", .args = &.{ "play", "--set", "name = \"Pip\"", "--set", "coins = 2", "--set", "rain = easing", "--set", "crossings_left() = 1", "--set", "lamps(near) = 1", "-i", "3", "card.river", "fair.river" }, .output = "card.transcript" },
+};
+
+/// riverrun's manual: its chapters, the stories they show, and the story shown before and after `riverrun tag`; the
+/// runs they show are `manual_runs`. Every story under `stories/` checks and prints nothing; every story under
 /// `mistakes/` prints what a chapter shows the checker saying about it. `docs/manual/README.md` says how a chapter
 /// is written to it.
 const manual = struct {
@@ -460,50 +509,6 @@ const manual = struct {
         "docs/manual/stories/13/confession.river",
         "docs/manual/stories/13/storm.river",
     };
-    const runs = [_]ShownRun{
-        .{ .dir = "docs/manual/stories/01", .args = &.{ "play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/01", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/02", .args = &.{ "play", "-i", "1", "-i", "2", "-i", "2", "-i", "3", "-i", "2", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/02", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/03", .args = &.{ "play", "--set", "rain = easing", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/03", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/04", .args = &.{ "play", "--set", "rain = easing", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/04", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/05", .args = &.{ "play", "--from", "crossing", "--set", "carrying = lantern", "--set", "trust = 1", "-i", "2", "-i", "1", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/05", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/mistakes/05/jump", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics" },
-        .{ .dir = "docs/manual/stories/06", .args = &.{ "play", "--set", "rain = easing", "--set", "coins = 1", "-i", "3", "-i", "3", "-i", "1", "-i", "1", "-i", "4", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/stories/06", .args = &.{ "play", "--from", "crossing", "--set", "trust = 1", "-i", "2", "-i", "1", "ferry.river" }, .output = "crossing.transcript" },
-        .{ .dir = "docs/manual/stories/06", .args = &.{ "tag", "--check", "bank.river" }, .output = "bank.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/06/tagged", .args = &.{ "check", "--release", "bank.river" }, .output = "bank.diagnostics" },
-        .{ .dir = "docs/manual/stories/06/tagged", .args = &.{ "play", "-i", "1", "bank.river" }, .output = "bank.transcript" },
-        .{ .dir = "docs/manual/stories/07", .args = &.{ "play", "--set", "rain = easing", "--set", "coins = 1", "--set", "crossings_left() = 1", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/07", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/07/fair", .args = &.{ "check", "fair.river", "stall.river" }, .output = "fair.diagnostics" },
-        .{ .dir = "docs/manual/mistakes/07/fair", .args = &.{ "check", "fair.river", "stall.river" }, .output = "fair.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/07/fair", .args = &.{ "play", "--set", "owes(miller) = 3", "--set", "price(needles) = 2", "--wait", "21", "-i", "1", "fair.river", "stall.river" }, .output = "fair.transcript" },
-        .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "--set", "rain = easing", "--set", "near = otto, boy", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "-i", "1", "inn.river" }, .output = "inn.transcript" },
-        .{ .dir = "docs/manual/stories/08", .args = &.{ "play", "--from", "inn_night", "--set", "room = taproom", "--set", "hour = 22", "--set", "stood_a_drink = true", "inn.river" }, .output = "night.transcript" },
-        .{ .dir = "docs/manual/mistakes/08", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/09", .args = &.{ "play", "--set", "rain = pouring", "--script", "ferry.play", "ferry.river" }, .output = "ferry.transcript" },
-        .{ .dir = "docs/manual/mistakes/09", .args = &.{ "check", "ferry.river" }, .output = "ferry.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/mistakes/12", .args = &.{ "check", "toll.river" }, .output = "toll.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/mistakes/12/limits", .args = &.{ "check", "stall.river" }, .output = "stall.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/12", .args = &.{ "check", "--release", "toll.river" }, .output = "release.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/12/round", .args = &.{ "play", "-i", "3", "toll.river" }, .output = "toll.transcript", .status = 4 },
-        .{ .dir = "docs/manual/stories/12/draft", .args = &.{ "check", "toll.river" }, .output = "toll.diagnostics" },
-        .{ .dir = "docs/manual/stories/12/draft", .args = &.{ "play", "--set", "coins = 1", "--script", "toll.play", "toll.river" }, .output = "toll.transcript", .status = 1 },
-        .{ .dir = "docs/manual/stories/12", .args = &.{ "play", "--set", "coins = 1", "--script", "toll.play", "toll.river" }, .output = "toll.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--set", "at_table = ada, boy", "-i", "1", "-i", "1", "-i", "1", "-i", "1", "supper.river" }, .output = "supper.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--set", "coins = 2", "-i", "2", "-i", "2", "-i", "3", "day.river" }, .output = "day.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", "1", "-i", "1", "-i", "1", "-i", "2", "confession.river" }, .output = "confession.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", "2", "confession.river" }, .output = "quiet.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "--script", "storm.play", "storm.river" }, .output = "storm.transcript" },
-        .{ .dir = "docs/manual/stories/13", .args = &.{ "play", "-i", ":set thunder = true", "-i", "1", "-i", "true", "storm.river" }, .output = "saved.transcript" },
-        .{ .dir = "docs/manual/stories/14", .args = &.{ "check", "card.river", "fair.river" }, .output = "card.diagnostics" },
-        .{ .dir = "docs/manual/stories/14", .args = &.{ "play", "--set", "name = \"Pip\"", "--set", "coins = 2", "--set", "rain = easing", "--set", "crossings_left() = 1", "--set", "lamps(near) = 1", "-i", "3", "card.river", "fair.river" }, .output = "card.transcript" },
-    };
     const tagged = [_]TaggedStory{.{ .before = "docs/manual/stories/06/bank.river", .after = "docs/manual/stories/06/tagged/bank.river" }};
 };
 
@@ -529,11 +534,11 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, host: std.Build.Resol
         clean.expectStdOutEqual("");
         test_step.dependOn(&clean.step);
     }
-    addShownRuns(b, test_step, program, p, &manual.runs);
+    addShownRuns(b, test_step, program, p, &manual_runs);
     // a story some chapter shows the checker warn about checks too, and a ```river block may show it
     var stories: std.ArrayList([]const u8) = .empty;
     stories.appendSlice(b.allocator, &manual.stories) catch @panic("OOM");
-    for (manual.runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
+    for (manual_runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
         if (std.mem.endsWith(u8, a, ".river")) stories.append(b.allocator, b.pathJoin(&.{ r.dir, a })) catch @panic("OOM");
     };
     test_step.dependOn(&gameBuild(b, p, host).step);
@@ -541,7 +546,7 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, host: std.Build.Resol
         .package = p,
         .stories = stories.items,
         .documents = &manual.documents,
-        .runs = &manual.runs,
+        .runs = &manual_runs,
         .tagged = &manual.tagged,
         .sources = &.{ manual.vocabulary, manual.game },
         .texts = &.{manual.design},

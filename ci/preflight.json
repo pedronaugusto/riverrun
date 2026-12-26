@@ -1,6 +1,8 @@
 {
   "site": {"description": "Stories written in .river files, read, checked and run", "category": "games", "license": "MIT"},
   "shipped": {
-    "tools": "The riverrun program's front, tools/riverrun.zig: a game's build compiles it with its vocabulary through addProgram and addStory, to check, tag and compile its story."
+    "tools": "The riverrun program's front, tools/riverrun.zig: a game's build compiles it with its vocabulary through addProgram and addStory, to check, tag and compile its story.",
+    "docs/manual/stories": "The stories the manual shows: a game that builds riverrun's program for its players installs them, as cairn's docs/game does, and the program plays the manual's runs.",
+    "docs/manual/mistakes": "The stories the manual shows refused: installed beside docs/manual/stories, for the program to refuse as the manual shows."
   }
 }
