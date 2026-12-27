@@ -471,7 +471,8 @@ pub fn describe(f: Play.Failure) []const u8 {
     };
 }
 
-// A speaker as the story writes it: a cast member's id in capitals, an extra's words in capitals.
+// A speaker as the story writes it: a cast member's id in capitals, an extra's words in capitals,
+// a backslash of theirs with them (`ADA \| OTTO`).
 fn speakerLabel(w: *Writer, p: *const Play, who: story.CastId) Writer.Error!void {
     const cast = p.loaded.story.castMember(who);
     const name = if (cast.name.len > 0) cast.name else p.loaded.strings.template(cast.display) orelse "";
