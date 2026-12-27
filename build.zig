@@ -260,7 +260,7 @@ pub fn dev(b: *std.Build, kit: type) void {
     docs(b, package, test_step);
     manualTests(b, package, kit.preflight.toolTarget(b), test_step);
     programTests(b, package, test_step);
-    twinTests(b, p, kit.preflight.toolTarget(b), test_step);
+    twinCheck(b, p, kit.preflight.toolTarget(b));
     // The compiler and the tools made here first, so what they stand on is fetched for the consumer's build.
     if (tools(package) == null) return;
     kit.preflight.addConsumerCheck(b, p, .{ .package = "riverrun", .program = p.path("ci/consumer.zig"), .functions = &.{ "compiler", "tools" } });
@@ -735,7 +735,8 @@ pub fn addExcerptsTest(b: *std.Build, dep: *std.Build.Dependency, options: Excer
 
 // Three stories of one name in one build under `--fuzz`, which Zig has not on Windows: a build of its own, by the Zig
 // that runs this one, with a cache of its own.
-fn twinTests(b: *std.Build, p: *std.Build, host: std.Build.ResolvedTarget, test_step: *std.Build.Step) void {
+fn twinCheck(b: *std.Build, p: *std.Build, host: std.Build.ResolvedTarget) void {
+    const step = b.step("check-twins", "Build three stories of one name under --fuzz: each has an output of its own");
     if (b.graph.host.result.os.tag == .windows) return;
     const twins = b.addRunArtifact(b.addExecutable(.{
         .name = "twins",
@@ -750,7 +751,7 @@ fn twinTests(b: *std.Build, p: *std.Build, host: std.Build.ResolvedTarget, test_
     const river = b.dependency("riverrun", building(b));
     twins.addFileInput(addProgram(b, river, testVocabulary(b, river) orelse return).getEmittedBin());
     twins.addFileInput(p.path("build.zig"));
-    test_step.dependOn(&twins.step);
+    step.dependOn(&twins.step);
 }
 
 // A story compiled as a game's build compiles one: through `addStory`, with a package's compiler side registered,
