@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
 ### Added
 
 - The package carries the manual's stories and mistakes (`docs/manual/stories`, `docs/manual/mistakes`), and its
