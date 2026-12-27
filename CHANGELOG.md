@@ -4,6 +4,14 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Two stories of one name in one build under `--fuzz`, each of as many files, are each compiled to files of their
+  own: they shared them, and a game could embed the other's story. The same holds for one story compiled with two
+  vocabularies.
+- A story compiled again while a game that embeds it is compiled, as a build under `--fuzz` does where a package is a
+  dependency more than once, is never read cut short.
+
 ## [0.2.2] - 2026-12-27
 
 ### Added

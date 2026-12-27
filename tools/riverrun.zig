@@ -188,9 +188,25 @@ fn compile(init: std.process.Init, w: *std.Io.Writer, c: Compile) !u8 {
     var compiled = try build(w, &m, c.release) orelse return 1;
     defer compiled.deinit(init.gpa);
     const cwd = std.Io.Dir.cwd();
-    try cwd.writeFile(init.io, .{ .sub_path = c.graph, .data = compiled.graph });
-    try cwd.writeFile(init.io, .{ .sub_path = c.words, .data = compiled.words });
+    try replaceFile(init.io, cwd, c.graph, compiled.graph);
+    try replaceFile(init.io, cwd, c.words, compiled.words);
     return 0;
+}
+
+// Puts a file in place whole. A build under `--fuzz` compiles one story several times at once where a package that has
+// it is a dependency more than once, and one game's compile may be reading the file while another's is written. Nothing
+// is synced: a file a crash takes from the build's cache is made again.
+fn replaceFile(io: std.Io, dir: std.Io.Dir, path: []const u8, bytes: []const u8) !void {
+    var random: [8]u8 = undefined;
+    io.random(&random);
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const aside = std.mem.print(&buffer, "{s}.{s}", .{ path, &std.fmt.bytesToHex(random, .lower) }) catch return error.NameTooLong;
+    errdefer dir.deleteFile(io, aside) catch |err| switch (err) {
+        error.FileNotFound => {}, // it was never made
+        else => std.log.warn("{s} is left behind, where nothing reads it: {t}", .{ aside, err }),
+    };
+    try dir.writeFile(io, .{ .sub_path = aside, .data = bytes });
+    try dir.rename(aside, dir, path, io);
 }
 
 // Checks and compiles the story, printing every diagnostic: the compiled story, or null when it is refused.

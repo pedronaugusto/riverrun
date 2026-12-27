@@ -164,12 +164,13 @@ pub const Story = struct {
 ///     b.step("story", "Check the story without building the game").dependOn(&story.check.step);
 pub fn addStory(b: *std.Build, dep: *std.Build.Dependency, options: StoryOptions) Story {
     const program = addProgram(b, dep, .{ .vocabulary = options.vocabulary, .packages = options.packages });
-    const run = b.addRunArtifact(program);
+    const run = std.Build.Step.Run.create(b, "run riverrun compile");
+    addPath(run, program.getEmittedBin());
     run.addArg("compile");
     const graph = run.addOutputFileArg2(b.fmt("{s}.graph", .{options.name}), .{ .prefix = "--graph=" });
     const words = run.addOutputFileArg2(b.fmt("{s}.words", .{options.name}), .{ .prefix = "--words=" });
     if (options.release) run.addArg("--release");
-    for (options.files) |f| run.addFileArg2(f, .{});
+    for (options.files) |f| addPath(run, f);
     const embed = b.addWriteFiles();
     _ = embed.addCopyFile(graph, "story.graph");
     _ = embed.addCopyFile(words, "story.words");
@@ -186,6 +187,15 @@ pub fn addStory(b: *std.Build, dep: *std.Build.Dependency, options: StoryOptions
         .program = program,
         .check = addCheck(b, program, options.files, .{ .release = options.release }),
     };
+}
+
+// Gives `run` the file `path` as an argument, its path a part of what names the step's output. Under `--fuzz` Zig
+// names a step's output folder by its arguments' text and its directories, and by no file: with their files given as
+// files, two stories of one name had one folder, and a game could embed the other's story. Given as a directory's, the
+// path is in the name; the file itself is an input, by what it holds.
+fn addPath(run: *std.Build.Step.Run, path: std.Build.LazyPath) void {
+    run.addDirectoryArg2(path, .{});
+    run.addFileInput(path);
 }
 
 // Whether the runtime was built as `building` asks: for the machine doing the building, ReleaseSafe.
@@ -250,6 +260,7 @@ pub fn dev(b: *std.Build, kit: type) void {
     docs(b, package, test_step);
     manualTests(b, package, kit.preflight.toolTarget(b), test_step);
     programTests(b, package, test_step);
+    twinTests(b, p, kit.preflight.toolTarget(b), test_step);
     // The compiler and the tools made here first, so what they stand on is fetched for the consumer's build.
     if (tools(package) == null) return;
     kit.preflight.addConsumerCheck(b, p, .{ .package = "riverrun", .program = p.path("ci/consumer.zig"), .functions = &.{ "compiler", "tools" } });
@@ -720,6 +731,26 @@ pub fn addExcerptsTest(b: *std.Build, dep: *std.Build.Dependency, options: Excer
             .imports = &.{.{ .name = "riverrun-tools", .module = kit }},
         }),
     });
+}
+
+// Three stories of one name in one build under `--fuzz`, which Zig has not on Windows: a build of its own, by the Zig
+// that runs this one, with a cache of its own.
+fn twinTests(b: *std.Build, p: *std.Build, host: std.Build.ResolvedTarget, test_step: *std.Build.Step) void {
+    if (b.graph.host.result.os.tag == .windows) return;
+    const twins = b.addRunArtifact(b.addExecutable(.{
+        .name = "twins",
+        .root_module = b.createModule(.{ .root_source_file = p.path("test/twins.zig"), .target = host, .optimize = .safe }),
+    }));
+    twins.addArg(b.graph.zig_exe);
+    twins.addDirectoryArg2(p.path("test/twins"), .{ .make_absolute = true });
+    _ = twins.addOutputDirectoryArg2("twins", .{ .make_absolute = true });
+    for ([_][]const u8{ "build.zig", "build.zig.zon", "vocabulary.zig", "fuzz.zig", "here/story.river", "there/story.river" }) |input|
+        twins.addFileInput(p.path(b.fmt("test/twins/{s}", .{input})));
+    // what the stories are compiled by: the program this build compiles stands for its sources
+    const river = b.dependency("riverrun", building(b));
+    twins.addFileInput(addProgram(b, river, testVocabulary(b, river) orelse return).getEmittedBin());
+    twins.addFileInput(p.path("build.zig"));
+    test_step.dependOn(&twins.step);
 }
 
 // A story compiled as a game's build compiles one: through `addStory`, with a package's compiler side registered,
