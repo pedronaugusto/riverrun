@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-27
+
 ### Fixed
 
 - Two stories of one name in one build under `--fuzz`, each of as many files, are each compiled to files of their
