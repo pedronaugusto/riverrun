@@ -548,7 +548,8 @@ Built: all of it. It is a call a program makes; an editor's own side, a language
 ## The program
 
 `riverrun` is what a writer runs, or an AI writing for one: `riverrun check`, `riverrun tag`, `riverrun play`,
-`riverrun translate`, `riverrun page` and `riverrun compile`, its arguments read by ensign. A vocabulary is Zig, since a package's
+`riverrun translate`, `riverrun page`, `riverrun graph`, `riverrun count` and `riverrun compile`, its arguments read by
+ensign. A vocabulary is Zig, since a package's
 kinds, judges, checks and passes are functions, so no program can read one when it starts: the game's build makes the program with its vocabulary and
 its packages compiled in, `riverrun.addProgram(b, dep, .{ .vocabulary, .packages })`, and that program is the one
 `addStory` compiles the story with. `addStory` hands it back, `Story.program`, with `Story.check`, a step that runs
@@ -580,6 +581,8 @@ of names beside the Zig, to fall out of step with it. *Protects:* a story that c
 - **`riverrun page --player PATH --to PATH [--title TEXT] [--style PATH] [--translation PATH] [--from SECTION] [--set FACT=VALUE…] [--wait N…] [--call COMMAND…] FILE…`**
   checks the story as `check` does and writes it as one HTML file a reader plays in a browser ("A page", below); what
   it starts from is given as to `play`.
+- **`riverrun graph [--as dot|mermaid] FILE…`** and **`riverrun count FILE…`** check the story as `check` does and
+  print how its sections lead to one another, and how much is said ("The graph, and the counts").
 - **`riverrun compile --graph PATH --words PATH [--release] FILE…`** is what `addStory` runs: `check`, then the
   graph and the string table written, the diagnostics to standard error.
 - **`riverrun translate --to PATH [--locale TAG] FILE…`** writes a language's file, or brings it up to date
@@ -830,6 +833,37 @@ are. It follows the reader's colours, light or dark, and works at any width.
 story's hash, and it plays them again when it is opened: a story compiled again begins anew. Going back is `Play`'s.
 Each new telling draws a new seed, so a shuffle is not the same for every reader; `Play.Options.seed` is where it
 goes.
+
+Built.
+
+### The graph, and the counts
+
+A writer asks two things of a story that no line of it says: how its scenes hang together, and how much of it there
+is, since words are what an actor and a translator are paid by.
+
+**Data first.** `river.graph.of` makes one `Graph` of a checked story, and everything drawn or printed is made from it:
+
+- a node for each section, and for each part of a scene, with its kind, whether the story starts there, where it is
+  written and what is said in it. A pool's candidates are the pool's own to pick, a rule is no place, and a registered
+  kind's parts are its package's, so none of them is a node;
+- an edge for each `->` and `-> name ->` as written, with its place, the words of the choice it is under, and whether a
+  condition stands before it; for a tag that names a section; and from a scene with no body of its own to the part it
+  opens with. An edge to the end has no node. A flow to a label stays where it is, and `<-` goes back to whoever
+  called, so neither is an edge;
+- the counts, lines, choices and words, of each node, of each speaker with narration first, and of the whole.
+
+**A word is counted as it is written.** Each branch of words that vary is counted once, as a translator meets it and
+an actor reads it, not as often as it may be said; a value is a word; a tag, a mark and an effect are none. What is a
+word is Unicode's to say (UAX #29), so a language that writes no spaces is counted too, an ideograph a word.
+
+**Text second.** `riverrun graph` writes the graph for Graphviz (`--as dot`) or for Mermaid (`--as mermaid`, what it
+writes unasked, since a page on a forge draws it), and `riverrun count` the counts as a table. A call's line is
+broken, a tag's says `(tag)`, a flow a condition stands before says `(if)`, and a section of rules, to which nothing
+goes, is left out. A name or a choice's words can hold anything, and each form's own escapes keep them words. A story with an error is not
+drawn: `check` says what is wrong first.
+
+The graph is of the story as written and not of what can happen in it: an edge is there whether or not its condition
+ever holds. What the checker proves of the same edges (nothing leads here, this never ends) it says itself.
 
 Built.
 
@@ -1168,6 +1202,7 @@ syntax    files → a syntax tree that keeps every byte, with ranges, and back  
 facts     types, scopes, the store interface, the default store, snapshots      needs nothing · built
 story     the compiled format: builder, writer, validated reader               facts · built
 check     resolve and check the tree against a host's schema → a checked story  syntax, story, facts · built
+graph     how a checked story's sections lead to one another, and its counts    syntax, check · built
 compile   a checked story → the format, file by file, then linked              syntax, check, story, facts · built
 translate a language's PO file, written, brought up to date and held to a story  compile, check, story · built
 json      a compiled story and a scope's facts as JSON, on strand              story, facts · built
@@ -1178,8 +1213,8 @@ tools     the model every tool shows, and the program on ensign                 
 ```
 
 The layers are three modules. `riverrun`, the runtime, is `facts`, `story`, `run` and `react` on std and aegis alone;
-`riverrun-compiler` is `syntax`, `check`, `compile`, `translate` and `json`, standing on the runtime and adding
-xenoglyph (for widths) and strand (for JSON), both lazy dependencies. A game that only tells stories imports
+`riverrun-compiler` is `syntax`, `check`, `graph`, `compile`, `translate` and `json`, standing on the runtime and adding
+xenoglyph (for widths and words) and strand (for JSON), both lazy dependencies. A game that only tells stories imports
 `riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a tool
 asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime
 (`riverrun.tools(dep)`), and the program, `tools/riverrun.zig`, is its front, adding ensign, lazily, for its command

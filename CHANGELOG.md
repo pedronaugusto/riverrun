@@ -27,6 +27,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
   tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
   an error at its place. A translation is held to the line's marks.
+- The graph and the counts of a story: `river.graph.of` gives every section and part with its lines, choices and words,
+  every way written from one to another, and how much each speaker says. `riverrun graph` prints it for Mermaid or, with
+  `--as dot`, for Graphviz, and `riverrun count` prints the counts.
 - A story as a page: `riverrun.addPage` makes one HTML file of a story, and `riverrun page` is what it runs. The page
   fetches nothing, plays with the player `riverrun play` is, compiled to WebAssembly with the game's vocabulary
   (`riverrun.addPlayer`, asked for with `riverrun.inPage`), keeps the reader's place, and is played by mouse, keyboard

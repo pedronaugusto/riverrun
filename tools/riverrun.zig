@@ -200,6 +200,44 @@ const Page = struct {
     };
 };
 
+const Graph = struct {
+    as: enum { dot, mermaid } = .mermaid,
+    files: []const []const u8,
+
+    pub const spec: ensign.Spec(@This()) = .{
+        .about = "Draw how the story's sections lead to one another",
+        .description = "Checks the story as `riverrun check` does, then prints its graph: each section and each part of " ++
+            "a scene with its words counted, and each way written from one to another, with the choice it is under. " ++
+            "`(if)` says a condition stands before it, `(tag)` that the game goes there by a tag; a call's line is " ++
+            "broken. Mermaid is drawn by a page that knows it (a README on GitHub does), DOT by Graphviz.",
+        .options = .{
+            .as = .{ .help = "The form it is printed in" },
+            .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them" },
+        },
+        .examples = &.{
+            .{ .command = "riverrun graph story/*.river", .help = "Print the graph for Mermaid." },
+            .{ .command = "riverrun graph --as dot story/*.river | dot -Tsvg -o story.svg", .help = "Draw it with Graphviz." },
+        },
+    };
+};
+
+const Count = struct {
+    files: []const []const u8,
+
+    pub const spec: ensign.Spec(@This()) = .{
+        .about = "Count the story's lines, choices and words, by who says them and where",
+        .description = "Checks the story as `riverrun check` does, then prints a table: narration with the choices, each " ++
+            "speaker, the whole story, and each section and part. Words are counted as they are written: every branch " ++
+            "of words that vary once, a value as one word, and tags, marks and comments not at all.",
+        .options = .{
+            .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them" },
+        },
+        .examples = &.{
+            .{ .command = "riverrun count story/*.river", .help = "Count the whole story." },
+        },
+    };
+};
+
 const Cli = struct {
     command: union(enum) {
         check: Check,
@@ -207,12 +245,14 @@ const Cli = struct {
         play: Play,
         translate: Translate,
         page: Page,
+        graph: Graph,
+        count: Count,
         compile: Compile,
     },
 
     pub const spec: ensign.Spec(@This()) = .{
         .name = "riverrun",
-        .about = "Check, tag, play, translate, show and compile river stories with the game's vocabulary",
+        .about = "Check, tag, play, translate, draw, count and compile river stories with the game's vocabulary",
         .description = "This riverrun was built by the game's build, with the game's vocabulary and its packages in " ++
             "it, so it checks a story exactly as that build does.",
         .commands = .{
@@ -221,6 +261,8 @@ const Cli = struct {
             .play = .{ .help = "Play a story as the game would, in the terminal or from a script" },
             .translate = .{ .help = "Write a language's file, or bring it up to date with the story" },
             .page = .{ .help = "Write a story as one HTML file a reader plays in a browser" },
+            .graph = .{ .help = "Draw how the story's sections lead to one another" },
+            .count = .{ .help = "Count the story's lines, choices and words" },
             .compile = .{ .help = "Compile a story, as the game's build does" },
         },
         .examples = &.{
@@ -244,6 +286,11 @@ pub fn main(init: std.process.Init) !u8 {
         .play => |p| try play(init, &out.interface, &err.interface, p),
         .translate => |t| try translate(init, &out.interface, &err.interface, t),
         .page => |p| try page(init, &err.interface, p),
+        .graph => |g| try graphed(init, &out.interface, &err.interface, g.files, switch (g.as) {
+            .dot => &river.graph.write.dot,
+            .mermaid => &river.graph.write.mermaid,
+        }),
+        .count => |c| try graphed(init, &out.interface, &err.interface, c.files, &river.graph.write.counts),
         .compile => |c| try compile(init, &err.interface, c),
     };
     try out.interface.flush();
@@ -348,6 +395,17 @@ fn sameLanguage(a: []const u8, b: []const u8) bool {
         if (p != q) return false;
     }
     return true;
+}
+
+// Checks the story and writes its graph in the form `write` gives it.
+fn graphed(init: std.process.Init, w: *std.Io.Writer, err: *std.Io.Writer, files: []const []const u8, write: *const fn (*std.Io.Writer, *const river.graph.Graph) std.Io.Writer.Error!void) !u8 {
+    var m = try read(init, err, files) orelse return 1;
+    defer m.deinit();
+    var compiled = try build(err, &m, false) orelse return 1;
+    defer compiled.deinit(init.gpa);
+    if (m.errors() > 0) return 1;
+    try write(w, &try river.graph.of(m.arena.allocator(), &m.checked.?));
+    return 0;
 }
 
 fn compile(init: std.process.Init, w: *std.Io.Writer, c: Compile) !u8 {

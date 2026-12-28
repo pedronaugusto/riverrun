@@ -1,7 +1,8 @@
 //! riverrun's compiler: `.river` files read (`syntax`), checked against a
-//! host's vocabulary (`check`) and compiled into the format the runtime
-//! tells (`compile`), its words in other languages written out, kept and
-//! held to it (`translate`), and the JSON forms tools read (`json`). A game runs it
+//! host's vocabulary (`check`), drawn and counted (`graph`), compiled into
+//! the format the runtime tells (`compile`), its words in other languages
+//! written out, kept and held to it (`translate`), and the JSON forms tools
+//! read (`json`). A game runs it
 //! at build time through `addStory`; nothing at run time needs it. It stands
 //! on the `riverrun` module, the runtime, and adds what only building needs.
 
@@ -10,6 +11,7 @@ const expect = @import("shakedown").expect;
 
 pub const syntax = @import("syntax.zig");
 pub const check = @import("check.zig");
+pub const graph = @import("graph.zig");
 pub const compile = @import("compile.zig");
 pub const translate = @import("translate.zig");
 pub const json = @import("json.zig");
@@ -303,6 +305,7 @@ test "a host with no schema has its own tags carried unchecked beside its packag
 test {
     _ = syntax;
     _ = check;
+    _ = graph;
     _ = compile;
     _ = translate;
     _ = json;

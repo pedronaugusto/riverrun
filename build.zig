@@ -465,6 +465,7 @@ fn programTests(b: *std.Build, package: *std.Build.Dependency, test_step: *std.B
     test_step.dependOn(&untagged.step);
     translateTests(b, program, p, test_step);
     pageTests(b, program, p, test_step);
+    graphTests(b, program, p, test_step);
     // played from a script: the transcript, and a status that says how it ended
     const played = playRun(b, program, &.{ "--set", "furs = 2", "-i", "1" }, p.path("tools/testdata/sample.river"));
     played.expectExitCode(0);
@@ -592,6 +593,44 @@ fn pageTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build, tes
     refused.expectExitCode(1);
     refused.expectStdErrEqual("riverrun: error: --set `coins = many`: a number, not `many`\n");
     test_step.dependOn(&refused.step);
+}
+
+// A story drawn and counted: the page's story, whose words are counted by hand.
+fn graphTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build, test_step: *std.Build.Step) void {
+    const toll = p.path("tools/testdata/toll.river");
+    const mermaid = b.addRunArtifact(program);
+    mermaid.addArg("graph");
+    mermaid.addFileArg2(toll, .{});
+    mermaid.expectStdOutEqual(
+        \\flowchart TD
+        \\  n0(["landing<br/>12 words"])
+        \\  n1["far_bank<br/>1 words"]
+        \\  over(("end"))
+        \\  n0 -->|"Pay …#46;"| n1
+        \\  n0 -->|"Owe#46; #40;if#41;"| over
+        \\  n1 --> over
+        \\
+    );
+    test_step.dependOn(&mermaid.step);
+    const dot = b.addRunArtifact(program);
+    dot.addArgs(&.{ "graph", "--as", "dot" });
+    dot.addFileArg2(toll, .{});
+    dot.expectStdOutMatch("  n0 [label=\"landing\\n12 words\", peripheries=2];\n");
+    test_step.dependOn(&dot.step);
+    const count = b.addRunArtifact(program);
+    count.addArg("count");
+    count.addFileArg2(toll, .{});
+    count.expectStdOutEqual(
+        \\  lines  choices    words
+        \\      1        2        4  (narration and choices)
+        \\      2        0        9  Ada
+        \\      3        2       13  (the whole story)
+        \\
+        \\      2        2       12  landing
+        \\      1        0        1  far_bank
+        \\
+    );
+    test_step.dependOn(&count.step);
 }
 
 // `riverrun play` over a story with `args`, its standard input empty, so a script is all it is given.
