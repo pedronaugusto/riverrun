@@ -10,19 +10,25 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   ended, and `\[sic\]` writes the brackets a player reads. A tag's value that ends in `/` is quoted.
 - `how_many` is riverrun's, so no query takes the name; `story.Term.Op` and `check.symbols.Ref` have a member
   `how_many`, which a `switch` that lists them all names.
-- The compiled format is version 4: a template holds marks, `[` and `]` that are words are escaped in it, and a term
-  counts a set. A story of an earlier version is refused as `UnsupportedVersion` and compiled again.
-- `syntax.ast.Piece.Kind` has `mark`, and `check.Checker.Schema.Place` has `words`: a `switch` that lists them all
-  names it.
+- The compiled format is version 4 (`story.format.major`): a template holds marks, `[` and `]` that are words are
+  escaped in it, and a term counts a set. A story of an earlier version is refused as `UnsupportedVersion` and compiled
+  again. What a player saved is not: a save made with the story as it was loads into the same story compiled again.
+- `syntax.ast.Piece.Kind` has `mark`, and `check.Checker.Schema.Place` (`check.Schema.Place`) has `words`: a `switch`
+  that lists them all names it.
 - `story.template.Error` has `BadMark`, which `story.template.validate` and `story.checkStrings` give; what
   `story.template.render` is given has a `mark` beside `value`, `branch` and `category`.
 - `syntax.ast.Stmt.kind` and `syntax.ast.Expr.kind` have `broken`, what the reader refused, which a `switch` that lists
   them all names. A tree with one never comes without an error in the diagnostics.
 - `syntax.ast.Decl.kind` has `conditions`, `check.symbols.Named` and `check.symbols.Ref` have `condition`, which a
-  `switch` that lists them all names, and `check.Checked` has a field `conditions`. A name in a typed expression may be
-  a condition's: what it asks is `check.Checked.conditions`' `when`. A row `conditions:` against the margin begins the
-  block, where it was narration or a row outside a section.
+  `switch` that lists them all names, and `check.Checked` has a field `conditions`, which one made by hand gives. A
+  name in a typed expression may be a condition's: what it asks is `check.Checked.conditions`' `when`. A row
+  `conditions:` against the margin begins the block, where it was narration or a row outside a section.
 - `syntax.ast.File.refused` takes the place of `syntax.ast.File.unread_writes`: the names whose declaration was refused.
+  The fact an effect refused would have written is `writes` of the `syntax.ast.Broken` its row is.
+- `Manuscript` has fields `trees` and `held`, which `Manuscript.read` fills: one is made by it and never by hand. With a
+  default, and for whoever lists the fields: `check.Checker.conditions`, `check.Checker.naming`,
+  `check.Checker.refused`, `check.Checker.astray`, `compile.Compiler.lines_at`, `run.text.Filled.numbers`,
+  `run.text.Filled.language` and `run.text.Worded.marks`.
 
 ### Added
 

@@ -536,8 +536,9 @@ of, and reads on:
   and what it names is checked. The checker finds no type in a hole and says nothing of it;
 - a line's words go on past a stray `}` or a `[` not closed, and stop only at a `{` not closed, since what it holds
   cannot be told from what follows it;
-- a row that is no statement keeps the rows under it, and they are checked where they stand. After it, and nowhere
-  else, nothing is said of a way that runs off or of a row nothing reaches, since the row may have been the way;
+- a row that is no statement keeps the rows under it, and they are checked where they stand. After it nothing is said
+  of a way that runs off or of a row nothing reaches, since the row may have been the way; one with a `->` in it may
+  have led anywhere, so while it stands nothing in the story is called unreached;
 - a heading whose name is not one heads its section all the same: its rows are checked, and nothing goes to it. One
   whose kind is not one is a section of a kind not known: its rows are checked, and nothing is said of its shape.
 
