@@ -142,7 +142,7 @@ fn labelled(e: graph.Edge) bool {
 
 fn label(w: *Writer, e: graph.Edge, comptime words: fn (*Writer, []const u8) Writer.Error!void) Writer.Error!void {
     const said = e.choice orelse "";
-    const after = if (e.how == .tag) "(tag)" else if (e.conditional) "(if)" else "";
+    const after: []const u8 = if (e.how == .tag) "(tag)" else if (e.conditional) "(if)" else "";
     try words(w, said);
     if (said.len > 0 and after.len > 0) try w.writeByte(' ');
     try words(w, after);
