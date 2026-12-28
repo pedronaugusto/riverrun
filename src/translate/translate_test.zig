@@ -109,13 +109,12 @@ test "a story's lines are written out in its order, with who says each and what 
     try std.testing.expectEqualStrings("{0}: cycle", list[4].about[1]);
     try std.testing.expectEqualStrings("who Ada is, which the game never shows", list[1].about[0]);
     // a line with tags under it is written at its own row, and not at the last of them
+    var rows: std.bit_set.Static(16) = .empty;
     for (0..h.story.len(.nodes)) |i| {
         const id: story.NodeId = .fromRaw(@intCast(i)); // safe: a test's few nodes
-        if (h.story.node(id).step != .line) continue;
-        const at = h.files[0].place(h.compiled.where.of(.{ .step = id }).?);
-        try expect.equal(syntax.Place{ .line = 7, .col = 1 }, at);
-        break;
-    } else return error.TestExpectedLine;
+        if (h.story.node(id).step == .line) rows.set(h.files[0].place(h.compiled.where.of(.{ .step = id }).?).line);
+    }
+    try std.testing.expect(rows.isSet(7) and rows.isSet(10) and rows.count() == 2);
 }
 
 test "words are kept through an edit: marked older by a reworded line, sure again when it is put back, kept when it goes" {

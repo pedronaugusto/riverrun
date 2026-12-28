@@ -1166,6 +1166,8 @@ test "a place seen is true once it was, by a condition's name too" {
     const t = try Told.init(gpa, &.{
         \\conditions:
         \\  back   when { seen(b) }
+        \\== gate
+        \\-> a
         \\== a
         \\{ back } Again.
         \\{ not back } First.

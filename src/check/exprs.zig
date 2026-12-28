@@ -282,13 +282,14 @@ fn readCondition(c: *Checker, scope: Scope, e: *const ast.Expr, id: sym.Conditio
     if (k.state == .unread and c.naming < sym.limits.condition_depth) try typeNamed(c, id);
     if (scope.condition) |in| {
         const outer = &c.conditions.items[in.raw()];
+        // before how deep it goes: what is wrong with it was said where it is
+        if (k.state == .refused) {
+            outer.state = .refused;
+            return null;
+        }
         outer.depth = @max(outer.depth, k.depth +| 1);
         if (k.state == .unread or outer.depth > sym.limits.condition_depth) {
             try c.err(e.span, "conditions are made of one another more than {d} deep here: a fact can keep one of them", .{sym.limits.condition_depth});
-            return null;
-        }
-        if (k.state == .refused) {
-            outer.state = .refused;
             return null;
         }
         outer.terms +|= k.terms;

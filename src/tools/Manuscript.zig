@@ -34,7 +34,7 @@ held: []Held,
 checked: ?river.check.Checked = null,
 
 /// A page as it was read: its text and its tree in an arena of its own, and what the reader said of it.
-const Held = struct {
+pub const Held = struct {
     arena: std.heap.ArenaAllocator,
     said: syntax.Diagnostics,
 

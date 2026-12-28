@@ -589,7 +589,7 @@ fn page(init: std.process.Init, err: *std.Io.Writer, p: Page) !u8 {
     var html: std.Io.Writer.Allocating = .init(init.gpa);
     defer html.deinit();
     try tools.page.write(init.gpa, &html.writer, .{
-        .title = p.title orelse std.fs.path.stem(p.files[0]),
+        .title = p.title orelse std.Io.Dir.path.stem(p.files[0]),
         .player = player,
         .graph = compiled.graph,
         .words = words,

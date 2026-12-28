@@ -53,17 +53,17 @@ const ferry =
     \\== deck
     \\  [leads yard]
     \\= bow
-    \\{coins} coins left.
-    \\{ dry: -> stern | -> landing }
+    \\  {coins} coins left.
+    \\  { dry: -> stern | -> landing }
     \\= stern
-    \\- (rest) Water.
-    \\* Wait.
-    \\  -> rest
-    \\* Sleep.
-    \\  -> end
+    \\  - (rest) Water.
+    \\  * Wait.
+    \\    -> rest
+    \\  * Sleep.
+    \\    -> end
     \\== barks (pool 1)
     \\= dog
-    \\Woof.
+    \\  Woof.
     \\== yard
     \\-> end
     \\== wet (rules)

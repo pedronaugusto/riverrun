@@ -218,7 +218,10 @@ fn run(cx: Context, r: Range, stack: *[story.max_stack]Value) Error!usize {
             .role => push(stack, &n, cx.role(.fromRaw(@intCast(t.arg)))), // safe: validated to a fact id
             .true => push(stack, &n, .{ .boolean = true }),
             .false => push(stack, &n, .{ .boolean = false }),
-            .how_many => stack[n - 1] = .{ .int = @intCast(stack[n - 1].set_of.count()) }, // safe: at most max_items
+            .how_many => {
+                const held = stack[n - 1].set_of.count();
+                stack[n - 1] = .{ .int = @intCast(held) }; // safe: at most max_items
+            },
             .not => stack[n - 1] = .{ .boolean = !stack[n - 1].boolean },
             .query => try query(cx, t, stack, &n),
             .add, .sub => {

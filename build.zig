@@ -564,7 +564,7 @@ fn translateTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build
     told.addFileArg2(ferry, .{});
     told.setStdIn(.{ .bytes = "" });
     told.expectExitCode(0);
-    told.expectStdOutMatch("ADA: La rivière monte.\n");
+    told.expectStdOutMatch("ADA: La rivière monte. ^k1\n");
     test_step.dependOn(&told.step);
 }
 

@@ -74,6 +74,7 @@ pub fn untranslated(arena: Allocator, s: Source) error{OutOfMemory}![]const Entr
     }
     // a package's own words, written nowhere in the story's files
     for (0..s.words.len()) |i| {
+        // glint-ignore: Z026 -- words whose id no line can have are no line's
         const id = story.lineId(s.words.at(@intCast(i)).id_text) catch continue; // safe: below a u32 count
         if ((try listed.getOrPut(arena, id)).found_existing) continue;
         try out.append(arena, try entryOf(arena, s, &uses, id, .none) orelse continue);
@@ -141,6 +142,7 @@ pub fn table(gpa: Allocator, diags: *syntax.Diagnostics, s: Source, file: *const
     };
     for (0..lines.len) |i| {
         const at = s.words.at(@intCast(i)); // safe: below a u32 count
+        // glint-ignore: Z026 -- words whose id no line can have are no line's
         const id = story.lineId(at.id_text) catch continue;
         const said = words.get(id) orelse blk: {
             try h.lacks(id, .none);

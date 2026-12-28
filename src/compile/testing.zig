@@ -95,7 +95,7 @@ pub const NoHost = struct {
     }
 };
 
-/// `files` read, checked and compiled; diagnostics printed, and none allowed.
+/// `files` read, checked and compiled; no error is allowed.
 pub fn compiled(gpa: std.mem.Allocator, arena: std.mem.Allocator, files: []const []const u8, options: check.Options, passes: []const compile.Pass) !compile.Compiled {
     var diags: syntax.Diagnostics = .{};
     defer diags.deinit(gpa);

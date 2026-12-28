@@ -212,7 +212,9 @@ static int telling(game *g) {
     CHECK(is(step.id_text, "k1") && is(step.section, "landing") && is(step.speaker, "ada") && is(step.name, "Ada"));
     CHECK(step.marks_len == 1 && is(step.marks[0].key, "wave") && is(step.marks[0].values[0], "2"));
     CHECK(step.marks[0].start == 19 && step.marks[0].end == 24); /* `river` in `Evening, Otto. The river is up.` */
-    CHECK(step.tags_len == 1 && is(step.tags[0].key, "mood") && is(step.tags[0].values[0], "tired"));
+    /* a line's id is the first of its tags */
+    CHECK(step.tags_len == 2 && is(step.tags[0].key, "id") && is(step.tags[0].values[0], "k1"));
+    CHECK(is(step.tags[1].key, "mood") && is(step.tags[1].values[0], "tired"));
     CHECK(step.effects_len == 1 && step.effects[0].kind == RIVERRUN_CHANGE && step.effects[0].value.as.integer == 1);
     DO(riverrun_held(s, 2, &again));
     CHECK(again.id == step.id && is(again.text, "Evening, Otto. The river is up."));

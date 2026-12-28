@@ -557,7 +557,7 @@ fn closable(c: *const Checker, ch: *const ast.Choice) bool {
 fn isNamed(c: *const Checker, i: usize) bool {
     const s = &c.sections.items[i];
     const found = c.section_names.map.get(.{ .module = s.module, .name = s.name }) orelse return false;
-    return found.raw() == i;
+    return found.eql(.fromRaw(@intCast(i))); // safe: a section's index
 }
 
 fn reach(c: *Checker, between: *const Between) Error!void {

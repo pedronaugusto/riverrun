@@ -288,9 +288,12 @@ pub fn next(o: *Opened, flow: u32) Error!types.Step {
     const was = o.enter(.telling);
     defer o.doing = was;
     const h = &o.flows[flow];
-    h.owed = &.{};
+    const step = o.session.next(id) catch |err| {
+        // one refused because the step before asks for something leaves that owed
+        if (err != error.AwaitingOutcome and err != error.AwaitingChoice) h.owed = &.{};
+        return err;
+    };
     h.loaded = false;
-    const step = try o.session.next(id);
     // before it is laid out: the flow has taken the step, so what it asks is owed though memory runs out for the
     // host's copy of it
     h.owed = switch (step) {
