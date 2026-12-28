@@ -355,7 +355,8 @@ pub const Transcript = struct {
         }
     }
 
-    fn callText(t: *const Transcript, w: *Writer, c: facts.Call) Writer.Error!void {
+    /// A call as written in its bracket: `pay(5)`.
+    pub fn callText(t: *const Transcript, w: *Writer, c: facts.Call) Writer.Error!void {
         const x = t.graph().externFn(c.action);
         try w.print("{s}(", .{x.name});
         try t.args(w, x, c.args);

@@ -548,7 +548,7 @@ Built: all of it. It is a call a program makes; an editor's own side, a language
 ## The program
 
 `riverrun` is what a writer runs, or an AI writing for one: `riverrun check`, `riverrun tag`, `riverrun play`,
-`riverrun translate` and `riverrun compile`, its arguments read by ensign. A vocabulary is Zig, since a package's
+`riverrun translate`, `riverrun page` and `riverrun compile`, its arguments read by ensign. A vocabulary is Zig, since a package's
 kinds, judges, checks and passes are functions, so no program can read one when it starts: the game's build makes the program with its vocabulary and
 its packages compiled in, `riverrun.addProgram(b, dep, .{ .vocabulary, .packages })`, and that program is the one
 `addStory` compiles the story with. `addStory` hands it back, `Story.program`, with `Story.check`, a step that runs
@@ -577,6 +577,9 @@ of names beside the Zig, to fall out of step with it. *Protects:* a story that c
 - **`riverrun play [--from SECTION] [--set FACT=VALUE…] [--wait N…] [--call COMMAND…] [--script PATH] [--input INPUT…] FILE…`**
   checks the story as `check` does, compiles it in memory, and plays it as the game would, the writer in the
   game's place ("Playing", below): in the terminal, or from a script of inputs, writing a transcript.
+- **`riverrun page --player PATH --to PATH [--title TEXT] [--style PATH] [--translation PATH] [--from SECTION] [--set FACT=VALUE…] [--wait N…] [--call COMMAND…] FILE…`**
+  checks the story as `check` does and writes it as one HTML file a reader plays in a browser ("A page", below); what
+  it starts from is given as to `play`.
 - **`riverrun compile --graph PATH --words PATH [--release] FILE…`** is what `addStory` runs: `check`, then the
   graph and the string table written, the diagnostics to standard error.
 - **`riverrun translate --to PATH [--locale TAG] FILE…`** writes a language's file, or brings it up to date
@@ -621,7 +624,8 @@ after `riverrun tag` is held to what `tag` writes. The manual's index says how i
 read to their trees with every diagnostic, checked and compiled as the build does; `report`, the form above; `tag`,
 the ids (`missing`, `give`); `walk`, a compiled story loaded as a game loads it and told a bounded number of steps,
 its rules fired as a game fires them;
-`trial`, a story put through all of it, as the whole compiler's property does; `excerpts`; and `Play`,
+`trial`, a story put through all of it, as the whole compiler's property does; `page`, a story and its player in one
+file; `excerpts`; and `Play`,
 `transcript` and `script`, a story played. The program parses its command line, reads and writes files and the
 terminal, and nothing else: the editor to come holds a `Manuscript`, plays it with the same `Play`, and calls the
 same functions.
@@ -631,7 +635,7 @@ same functions.
 A writer cannot see a story run without a game, and an AI writing one needs to run it without a terminal. `riverrun
 play` plays it as its game would, with the writer, or the AI, in the game's place.
 
-**One session, three fronts.** `Play` (in `riverrun-tools`) is the story played: the runtime's own session over the
+**One session, four fronts.** `Play` (in `riverrun-tools`) is the story played: the runtime's own session over the
 story loaded as a game loads it (`walk.Loaded`), its rules fired over the facts (`react.Rules`), and each package's
 runtime run beside it, as in the game. It gives, in order, what a game is given (`next`): a section's heading as
 the flow comes to it; a line with its speaker, delivery, tags and effects; an effects step; the choices on offer,
@@ -639,8 +643,8 @@ closed ones marked; an action whose outcome the game decides; each query the sto
 answered; a rule that fired; what a package's runtime did (a quest's stage reached with its journal line, a
 schedule come due); the end; or a run-time error. It takes what a game gives back (`give`): a choice, an outcome,
 a fact set, a query's answer, a clock moved, a call into a package. The terminal prints it and reads the player's rows; a script gives
-the rows up front and the transcript is written; the editor's play button will draw the same events and give the
-same inputs. There is no second runtime: `Play` drives `run.Session` as `walk` does, `walk` fires the story's rules
+the rows up front and the transcript is written; a page draws it for a reader ("A page", below); the editor's play
+button will draw the same events and give the same inputs. There is no second runtime: `Play` drives `run.Session` as `walk` does, `walk` fires the story's rules
 as a game does (settled when the story starts and after every change, a rule's outcomes given once the rules
 settle), and a property holds that the two tell the same for the same choices, rules and all. *Protects:* what a
 writer plays is what the game tells.
@@ -782,6 +786,52 @@ going round 10,000 times without the player is never what a writer means, and a 
 stopped, so a knob would only move the place a loop is reported.
 
 Built: all of it. Not built: saving a play session, the editor's front.
+
+### A page
+
+A story is shown to someone who has neither the game nor the program: one HTML file, opened from a disk or a site,
+with nothing fetched from anywhere.
+
+**One truth.** The page plays the story with `Play`, the one `riverrun play` drives, compiled to WebAssembly with the
+game's vocabulary and its packages in it. So the rules fire, a quest reaches its stages, what leads on leads on, a
+line's plural is chosen and a shuffle shuffles as they do in the program, and there is no second runtime to fall out
+of step. The page's own script draws what `Play` tells and hands back what the reader answers, as the rows a player
+types (`2`, `true`, `:back`), and knows nothing else of stories.
+
+**What it costs who does not want one: nothing.** The WebAssembly is made by the build and only when a page is asked
+for: `addPlayer` compiles it, from riverrun and the packages asked for by `riverrun.inPage(b)`, and `addPage` runs
+`riverrun page`, which puts the player, the compiled story and its words into the file. The program carries no
+player, so it says where one is to be given: `riverrun page --player PATH`.
+
+```zig sketch
+const player = riverrun.addPlayer(b, b.dependency("riverrun", riverrun.inPage(b)), .{ .vocabulary = …, .packages = … });
+const page = riverrun.addPage(b, story.program, player, &.{b.path("story/main.river")}, .{ .title = "The ferry" });
+b.getInstallStep().dependOn(&b.addInstallFile(page, "ferry.html").step);
+```
+
+**The game's side** is as in `play`: a query is answered with what `--set` says or else its type's first value, a
+clock moves by `--wait`, and an action's outcome is asked of the reader. What the page shows is what a player of the
+game would be shown, the lines, the choices, a journal's words, and not what the game is told; the tags and the marks
+stand in the page as attributes (`data-tag-picture` on a line, and on `<main>` for the section's; `data-mark-wave` on
+the marked words), so a stylesheet given with `--style` can draw them.
+
+**A story cannot run script in the page.** Its graph, its words and its start are in the file as base64, which holds
+no markup; what is told is put in the page as text, never as markup; the title is escaped. The page's policy
+(`Content-Security-Policy`) allows the one script and the one stylesheet in it, by their hashes, and no request at
+all, so nothing is fetched even were it asked for.
+
+**Played by keyboard and by a screen reader.** A choice is a button in a numbered list, reached by Tab and taken by
+Enter, Space or its number. When it is taken, the focus goes to the first of the new lines, so a screen reader reads
+on from there, and a keyboard is not left where a button was. A closed choice is a disabled button. The story's
+language is the page's, and the page's own few words (Back, Start again, The end), which are English, say that they
+are. It follows the reader's colours, light or dark, and works at any width.
+
+**Kept.** A telling is its seed and its inputs, so that is what the page keeps, in the browser's own storage under the
+story's hash, and it plays them again when it is opened: a story compiled again begins anew. Going back is `Play`'s.
+Each new telling draws a new seed, so a shuffle is not the same for every reader; `Play.Options.seed` is where it
+goes.
+
+Built.
 
 ## Translations
 

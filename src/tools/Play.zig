@@ -60,6 +60,8 @@ pub const Options = struct {
     steps: ?u32 = null,
     /// The language plurals and genders are worded in.
     language: run.Language = .{},
+    /// What the story's shuffles and draws come from, at every start: one play is told the same each time.
+    seed: i64 = 0,
     /// The game's things by kind, as its vocabulary lists them (`check.Options.things`): a kind listed there holds
     /// those things alone, so a name it does not hold is refused; a kind not listed is the game's to fill, and a
     /// name the story does not hold is stood in for.
@@ -531,6 +533,7 @@ fn startingWith(p: *Play) GiveError!void {
 // The game's first moments: its rules told it is a new game, each package's runtime started and its commands
 // offered, what the game did before the start taken and reacted to, then the flow begun at its start.
 fn starting(p: *Play) (Failure || error{Refused})!void {
+    try p.loaded.memory.set(p.loaded.story.seed(), .{ .int = p.options.seed });
     try p.rules.start();
     for (p.options.running, p.states) |r, *state| {
         try p.flush();

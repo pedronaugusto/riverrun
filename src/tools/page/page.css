@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; }
+body { margin: 0 auto; max-width: 38rem; padding: 2rem 1.25rem 6rem; font: 1.125rem/1.6 Georgia, "Times New Roman", serif; color: CanvasText; background: Canvas; }
+section { margin-block: 0 1.5rem; scroll-margin-top: 1rem; }
+p { margin: 0 0 .75rem; overflow-wrap: break-word; }
+p:focus { outline: none; }
+.speaker { font-weight: 600; }
+.chosen, .news, .end { opacity: .75; font-style: italic; }
+.choices { margin: 1.25rem 0; padding: 0; counter-reset: choice; list-style: none; }
+.choices li { counter-increment: choice; margin-block: .5rem; }
+.choices button::before { content: counter(choice) ". "; }
+button, input { font: inherit; color: inherit; min-height: 2.75rem; padding: .4rem .9rem; border: 1px solid currentColor; border-radius: .4rem; background: transparent; }
+.choices button { width: 100%; text-align: start; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; border-style: dashed; }
+button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
+:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1.25rem 0; }
+form label, form p { flex-basis: 100%; margin: 0; }
+footer { display: flex; gap: .5rem; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-size: .9rem; }
+[hidden] { display: none; }

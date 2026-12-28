@@ -108,6 +108,15 @@ while (!(status = riverrun_next(story, 0, &step)) && step.kind != RIVERRUN_END) 
 riverrun_close(story);
 ```
 
+A story is one HTML file for a reader who has neither the game nor the program: it fetches nothing, plays with the
+runtime above compiled to WebAssembly, and is played by mouse, keyboard or screen reader:
+
+```
+const player = riverrun.addPlayer(b, b.dependency("riverrun", riverrun.inPage(b)), .{ .vocabulary = b.path("src/vocabulary.zig") });
+const page = riverrun.addPage(b, story.program, player, &.{b.path("story/main.river")}, .{ .title = "The ferry" });
+b.getInstallStep().dependOn(&b.addInstallFile(page, "ferry.html").step); // zig-out/ferry.html
+```
+
 ## Scope
 
 riverrun owns story: content, flow, facts and tags. It owns no time, rendering, input or mechanic, reads no file

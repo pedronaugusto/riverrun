@@ -117,11 +117,7 @@ fn programOf(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions)
     const unbuilt = b.addExecutable(.{ .name = "riverrun", .root_module = b.createModule(.{ .root_source_file = options.vocabulary, .target = target, .optimize = optimize }) });
     const river = compiler(dep) orelse return unbuilt;
     const ensign = dep.builder.dependencyLazy("ensign", .{ .target = target, .optimize = optimize }) catch return unbuilt;
-    for (options.packages) |p| standsOn(b, p, runtime, river);
-    var imports: std.ArrayList(std.Build.Module.Import) = .empty;
-    imports.appendSlice(b.allocator, &.{ .{ .name = "riverrun", .module = runtime }, .{ .name = "riverrun-compiler", .module = river } }) catch @panic("OOM");
-    imports.appendSlice(b.allocator, options.packages) catch @panic("OOM");
-    const vocabulary = b.createModule(.{ .root_source_file = options.vocabulary, .target = target, .optimize = optimize, .imports = imports.items });
+    const vocabulary = vocabularyOf(b, runtime, river, options);
     return b.addExecutable(.{
         .name = "riverrun",
         .root_module = b.createModule(.{
@@ -139,6 +135,15 @@ fn programOf(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions)
     });
 }
 
+// The host's vocabulary, built as the runtime is, with what it imports; each package held to this riverrun.
+fn vocabularyOf(b: *std.Build, runtime: *std.Build.Module, river: *std.Build.Module, options: ProgramOptions) *std.Build.Module {
+    for (options.packages) |p| standsOn(b, p, runtime, river);
+    var imports: std.ArrayList(std.Build.Module.Import) = .empty;
+    imports.appendSlice(b.allocator, &.{ .{ .name = "riverrun", .module = runtime }, .{ .name = "riverrun-compiler", .module = river } }) catch @panic("OOM");
+    imports.appendSlice(b.allocator, options.packages) catch @panic("OOM");
+    return b.createModule(.{ .root_source_file = options.vocabulary, .target = runtime.resolved_target, .optimize = runtime.optimize, .imports = imports.items });
+}
+
 /// `riverrun check` over `files` with `program`, as a step that fails when the story has an error and prints every
 /// diagnostic: what a game hangs on a step of its own, and a package's tests check its documentation's stories with.
 pub fn addCheck(b: *std.Build, program: *std.Build.Step.Compile, files: []const std.Build.LazyPath, options: struct { release: bool = false, translations: []const Translation = &.{} }) *std.Build.Step.Run {
@@ -151,6 +156,78 @@ pub fn addCheck(b: *std.Build, program: *std.Build.Step.Compile, files: []const 
     }
     for (files) |f| run.addFileArg2(f, .{});
     return run;
+}
+
+/// How a page's build asks for riverrun, and for each package whose compiler side its vocabulary imports, for the
+/// player a page holds: WebAssembly with no system under it, as small as it comes.
+pub fn inPage(b: *std.Build) Building {
+    return .{ .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }), .optimize = .small };
+}
+
+/// The player of a story's page, with the host's vocabulary and its packages built in: what `riverrun play` plays a
+/// story by, compiled to WebAssembly for `addPage`. `dep` is riverrun asked by `inPage(b)`, and each package too:
+///
+///     const player = riverrun.addPlayer(b, b.dependency("riverrun", riverrun.inPage(b)), .{ .vocabulary = b.path("src/vocabulary.zig") });
+///     const page = riverrun.addPage(b, story.program, player, &.{b.path("story/main.river")}, .{ .title = "The ferry" });
+///     b.getInstallStep().dependOn(&b.addInstallFile(page, "ferry.html").step);
+pub fn addPlayer(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions) *std.Build.Step.Compile {
+    const runtime = dep.module("riverrun");
+    const target = runtime.resolved_target.?;
+    const optimize = runtime.optimize.?;
+    if (!target.result.cpu.arch.isWasm()) std.debug.panic("a page's player is built with riverrun asked by `riverrun.inPage(b)`, for WebAssembly", .{});
+    // fetched on first use, after which the build runs again with them; until then, a player never built
+    const river = compiler(dep) orelse return b.addExecutable(.{ .name = "player", .root_module = b.createModule(.{ .root_source_file = options.vocabulary, .target = target, .optimize = optimize }) });
+    const player = b.addExecutable(.{
+        .name = "player",
+        .root_module = b.createModule(.{
+            .root_source_file = dep.builder.path("tools/page.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .imports = &.{
+                .{ .name = "riverrun-compiler", .module = river },
+                .{ .name = "riverrun-tools", .module = tools(dep).? },
+                .{ .name = "vocabulary", .module = vocabularyOf(b, runtime, river, options) },
+            },
+        }),
+    });
+    // the page's script calls what it exports; nothing runs when it is loaded
+    player.entry = .disabled;
+    player.rdynamic = true;
+    return player;
+}
+
+pub const PageOptions = struct {
+    /// What the browser calls it; null for the first file's name.
+    title: ?[]const u8 = null,
+    /// A stylesheet put after the page's own: a line's tags are its `data-tag-…`, a mark's words `data-mark-…`.
+    style: ?std.Build.LazyPath = null,
+    /// The language it is told in: a file `riverrun translate` writes; null for the story's own.
+    translation: ?std.Build.LazyPath = null,
+    /// Where it starts, and what the game has done by then, each as `riverrun play` takes it.
+    from: ?[]const u8 = null,
+    set: []const []const u8 = &.{},
+    wait: []const []const u8 = &.{},
+    call: []const []const u8 = &.{},
+};
+
+/// A story as one HTML file a reader plays in a browser, which fetches nothing: `riverrun page` over `files` with
+/// `program` (`addProgram`'s, or a `Story`'s) and `player` (`addPlayer`'s), both with the one vocabulary.
+pub fn addPage(b: *std.Build, program: *std.Build.Step.Compile, player: *std.Build.Step.Compile, files: []const std.Build.LazyPath, options: PageOptions) std.Build.LazyPath {
+    const run = std.Build.Step.Run.create(b, "run riverrun page");
+    addPath(run, program.getEmittedBin());
+    run.addArgs(&.{ "page", "--player" });
+    addPath(run, player.getEmittedBin());
+    const out = run.addOutputFileArg2("page.html", .{ .prefix = "--to=" });
+    if (options.title) |t| run.addArgs(&.{ "--title", t });
+    if (options.from) |f| run.addArgs(&.{ "--from", f });
+    for ([_]?std.Build.LazyPath{ options.style, options.translation }, [_][]const u8{ "--style", "--translation" }) |file, name| if (file) |f| {
+        run.addArg(name);
+        addPath(run, f);
+    };
+    for ([_][]const []const u8{ options.set, options.wait, options.call }, [_][]const u8{ "--set", "--wait", "--call" }) |list, name| for (list) |words| run.addArgs(&.{ name, words });
+    for (files) |f| addPath(run, f);
+    return out;
 }
 
 pub const StoryOptions = struct {
@@ -387,6 +464,7 @@ fn programTests(b: *std.Build, package: *std.Build.Dependency, test_step: *std.B
     untagged.expectStdOutMatch("sample.river:13:1-13:19: error: this has no id: `riverrun tag` writes one\n");
     test_step.dependOn(&untagged.step);
     translateTests(b, program, p, test_step);
+    pageTests(b, program, p, test_step);
     // played from a script: the transcript, and a status that says how it ended
     const played = playRun(b, program, &.{ "--set", "furs = 2", "-i", "1" }, p.path("tools/testdata/sample.river"));
     played.expectExitCode(0);
@@ -487,6 +565,33 @@ fn translateTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build
     told.expectExitCode(0);
     told.expectStdOutMatch("ADA: La rivière monte.\n");
     test_step.dependOn(&told.step);
+}
+
+// A page made as a game's build makes one: the player compiled to WebAssembly with the vocabulary, and the file whole,
+// with nothing in it that is fetched.
+fn pageTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build, test_step: *std.Build.Step) void {
+    const inside = b.dependency("riverrun", inPage(b));
+    const player = addPlayer(b, inside, testVocabulary(b, inside) orelse return);
+    const page = addPage(b, program, player, &.{p.path("tools/testdata/toll.river")}, .{ .title = "The toll & the ferry", .set = &.{ "name = \"Otto\"", "coins = 4" } });
+    const made = b.addCheckFile(page, .{
+        .expected_matches = &.{
+            "<!DOCTYPE html>\n<html lang=\"en\">\n",
+            "default-src 'none'; ",
+            "<title>The toll &amp; the ferry</title>",
+            // a WebAssembly file's first bytes, `\0asm` and its version, 1
+            "<script type=\"text/plain\" id=\"player\">AGFzbQEAAAA",
+            "</script>\n</body>\n</html>\n",
+        },
+    });
+    test_step.dependOn(&made.step);
+    // a start the story refuses is refused here, and no page is written
+    const refused = b.addRunArtifact(program);
+    refused.addArgs(&.{ "page", "--to", "refused.html", "--set", "coins = many", "--player" });
+    refused.addFileArg2(p.path("tools/testdata/toll.river"), .{}); // any file: the story is never put beside it
+    refused.addFileArg2(p.path("tools/testdata/toll.river"), .{});
+    refused.expectExitCode(1);
+    refused.expectStdErrEqual("riverrun: error: --set `coins = many`: a number, not `many`\n");
+    test_step.dependOn(&refused.step);
 }
 
 // `riverrun play` over a story with `args`, its standard input empty, so a script is all it is given.

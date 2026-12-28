@@ -6,7 +6,8 @@
 //! alike (`report`); its lines and choices are given the ids translations
 //! and voices key on (`tag`); a compiled story is told a bounded number of
 //! steps (`walk`), and a story put through all of it as the whole compiler's
-//! property does (`trial`); and a package's documented stories are held to
+//! property does (`trial`); a story is put with its player into one page a
+//! reader opens (`page`); and a package's documented stories are held to
 //! its checked ones (`excerpts`). The program is a thin front of this module, so the
 //! editor to come calls the same code. It stands on the compiler and the
 //! runtime and adds nothing they lack.
@@ -20,6 +21,7 @@ pub const excerpts = @import("tools/excerpts.zig");
 pub const Play = @import("tools/Play.zig");
 pub const transcript = @import("tools/transcript.zig");
 pub const script = @import("tools/script.zig");
+pub const page = @import("tools/page.zig");
 
 test {
     _ = Manuscript;
@@ -31,7 +33,9 @@ test {
     _ = Play;
     _ = transcript;
     _ = script;
+    _ = page;
     _ = @import("tools/play_test.zig");
     _ = @import("tools/tag_test.zig");
+    _ = @import("tools/page_test.zig");
     _ = @import("tools/whole_test.zig");
 }

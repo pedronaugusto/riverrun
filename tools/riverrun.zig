@@ -163,18 +163,56 @@ const Play = struct {
     };
 };
 
+const Page = struct {
+    player: []const u8,
+    to: []const u8,
+    title: ?[]const u8 = null,
+    style: ?[]const u8 = null,
+    from: ?[]const u8 = null,
+    set: []const []const u8 = &.{},
+    wait: []const []const u8 = &.{},
+    call: []const []const u8 = &.{},
+    translation: ?[]const u8 = null,
+    files: []const []const u8,
+
+    pub const spec: ensign.Spec(@This()) = .{
+        .about = "Write a story as one HTML file a reader plays in a browser",
+        .description = "Checks the story as `riverrun check` does, then writes it into one file with its player, which " ++
+            "asks for nothing from anywhere and is played with a mouse, a keyboard or a screen reader. It plays as " ++
+            "`riverrun play` does, its rules and its packages' runtimes running, and shows what a player of the game " ++
+            "would be shown. The player is the game's own: its build makes it, with the game's vocabulary in it " ++
+            "(riverrun.addPlayer), and makes the page too (riverrun.addPage).",
+        .options = .{
+            .player = .{ .value_name = "PATH", .hint = .file, .help = "The player the game's build made, a .wasm file" },
+            .to = .{ .value_name = "PATH", .hint = .file, .help = "Where the page is written" },
+            .title = .{ .value_name = "TEXT", .help = "What the browser calls the page; the first file's name where it is not given" },
+            .style = .{ .value_name = "PATH", .hint = .file, .help = "A stylesheet put after the page's own" },
+            .from = .{ .value_name = "SECTION", .help = "Start at this section (`section.part` for a part) rather than where the game starts" },
+            .set = .{ .value_name = "FACT=VALUE", .help = "A fact the game has set when the story starts, or what a query answers, as `riverrun play` takes it; give it again for each" },
+            .wait = .{ .value_name = "N", .help = "How far a clock has run when the story starts, as `riverrun play` takes it" },
+            .call = .{ .value_name = "COMMAND", .help = "A call the game made into a package before the story starts, as `riverrun play` takes it; give it again for each" },
+            .translation = .{ .value_name = "PATH", .hint = .file, .help = "Tell the story in this language's words; what it has none for is told in the story's own" },
+            .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them" },
+        },
+        .examples = &.{
+            .{ .command = "riverrun page --player zig-out/bin/player.wasm --to ferry.html story/*.river", .help = "Write the page." },
+        },
+    };
+};
+
 const Cli = struct {
     command: union(enum) {
         check: Check,
         tag: Tag,
         play: Play,
         translate: Translate,
+        page: Page,
         compile: Compile,
     },
 
     pub const spec: ensign.Spec(@This()) = .{
         .name = "riverrun",
-        .about = "Check, tag, play, translate and compile river stories with the game's vocabulary",
+        .about = "Check, tag, play, translate, show and compile river stories with the game's vocabulary",
         .description = "This riverrun was built by the game's build, with the game's vocabulary and its packages in " ++
             "it, so it checks a story exactly as that build does.",
         .commands = .{
@@ -182,6 +220,7 @@ const Cli = struct {
             .tag = .{ .help = "Give every line and choice its id" },
             .play = .{ .help = "Play a story as the game would, in the terminal or from a script" },
             .translate = .{ .help = "Write a language's file, or bring it up to date with the story" },
+            .page = .{ .help = "Write a story as one HTML file a reader plays in a browser" },
             .compile = .{ .help = "Compile a story, as the game's build does" },
         },
         .examples = &.{
@@ -204,6 +243,7 @@ pub fn main(init: std.process.Init) !u8 {
         .tag => |t| try tag(init, &out.interface, t),
         .play => |p| try play(init, &out.interface, &err.interface, p),
         .translate => |t| try translate(init, &out.interface, &err.interface, t),
+        .page => |p| try page(init, &err.interface, p),
         .compile => |c| try compile(init, &err.interface, c),
     };
     try out.interface.flush();
@@ -371,59 +411,17 @@ fn play(init: std.process.Init, out: *std.Io.Writer, err: *std.Io.Writer, p: Pla
     const tables = try translations(init, err, &m, &compiled, false, if (p.translation) |*t| t[0..1] else &.{}) orelse return 1;
     defer for (tables) |t| init.gpa.free(t);
     var loaded: tools.walk.Loaded = undefined;
-    loaded.init(init.gpa, compiled.graph, if (tables.len > 0) tables[0] else compiled.words) catch |e| {
-        try err.print("{s}: error: the story checks, and the runtime could not load what the compiler wrote ({t}): this is riverrun's fault, not the story's; please report it\n", .{ report.program, e });
-        return 1;
-    };
+    if (!try load(init.gpa, err, &loaded, compiled.graph, if (tables.len > 0) tables[0] else compiled.words)) return 1;
     defer loaded.deinit();
     const a = init.arena.allocator();
-    const start = if (p.from) |name| loaded.story.sectionNamed(name) orelse {
-        // a pool's candidate is named as a part is, and is the pool's to pick
-        if (std.mem.findScalarLast(u8, name, '.')) |dot| if (loaded.story.sectionNamed(name[0..dot])) |whole| if (loaded.story.section(whole).kind == .pool) {
-            try err.print("{s}: error: `{s}` is a candidate of the pool `{s}`, which picks it: a play starts at a section, or a part of a scene\n", .{ report.program, name, name[0..dot] });
-            return 1;
-        };
-        try err.print("{s}: error: the story has no section or part called `{s}` to start at\n", .{ report.program, name });
-        return 1;
-    } else tools.Play.entry(&m.checked.?, &loaded.story) orelse {
-        try err.print("{s}: error: the story has no section to start at: name one with --from\n", .{report.program});
-        return 1;
-    };
+    const start = try startOf(err, &m, &loaded, p.from) orelse return 1;
     var session: tools.Play = undefined;
     try session.init(init.gpa, &loaded, .{ .start = start, .leads = try tools.Play.leadsOf(a, joined.options), .delivery = joined.options.delivery, .running = joined.running, .things = joined.options.things });
     defer session.deinit();
-    // what the game has set when the story starts, read as :set and :wait read it
-    var given: std.ArrayList(tools.Play.Input) = .empty;
-    var shown: std.ArrayList([]const u8) = .empty;
-    for ([_][]const []const u8{ p.set, p.wait, p.call }, [_][]const u8{ "set", "wait", "call" }) |list, option| for (list) |words| {
-        // read as the command it is written as: `:set`, `:wait`, or a package's own
-        const row = if (std.mem.eql(u8, option, "call")) try std.mem.concat(a, u8, &.{ ":", words }) else try std.mem.concat(a, u8, &.{ ":", option, " ", words });
-        var why: []const u8 = "";
-        const taken = tools.script.read(a, &session, row, &why) catch |e| switch (e) {
-            error.OutOfMemory => return e,
-            error.Refused => {
-                try err.print("{s}: error: --{s} `{s}`: {s}\n", .{ report.program, option, words, why });
-                return 1;
-            },
-        };
-        const command = taken orelse continue;
-        if (command != .input or (std.mem.eql(u8, option, "call") and command.input != .command)) {
-            try err.print("{s}: error: --call `{s}`: a package's command, as :help lists them, is what the game calls before the story starts\n", .{ report.program, words });
-            return 1;
-        }
-        try given.append(a, command.input);
-        try shown.append(a, row);
-    };
-    if (given.items.len > 0) session.startWith(given.items) catch |e| switch (e) {
-        error.OutOfMemory => return e,
-        error.Refused => {
-            try err.print("{s}: error: the story cannot start so: {s}\n", .{ report.program, session.refusal });
-            return 1;
-        },
-    };
+    const shown = try startWith(a, err, &session, .{ .set = p.set, .wait = p.wait, .call = p.call }) orelse return 1;
     const color = (std.Io.File.stdout().isTty(init.io) catch false) and init.environ_map.get("NO_COLOR") == null;
     const t: tools.transcript.Transcript = .{ .play = &session, .files = m.files, .where = &compiled.where, .color = color };
-    for (shown.items) |row| try t.echo(out, row);
+    for (shown) |row| try t.echo(out, row);
     const interactive = p.script == null and p.input.len == 0 and (std.Io.File.stdin().isTty(init.io) catch false);
     if (interactive) return terminal(init, out, err, &t, &session);
     // every input up front: the script's rows, then each --input, or else standard input's rows
@@ -442,6 +440,113 @@ fn play(init: std.process.Init, out: *std.Io.Writer, err: *std.Io.Writer, p: Pla
         .stopped => 4,
     };
 }
+
+// Loads what the compiler wrote, as a game does; false when it cannot be, which is reported.
+fn load(gpa: std.mem.Allocator, err: *std.Io.Writer, loaded: *tools.walk.Loaded, graph: []const u8, words: []const u8) !bool {
+    loaded.init(gpa, graph, words) catch |e| {
+        try err.print("{s}: error: the story checks, and the runtime could not load what the compiler wrote ({t}): this is riverrun's fault, not the story's; please report it\n", .{ report.program, e });
+        return false;
+    };
+    return true;
+}
+
+// Where a play starts: the section named, or where the game starts the story; null when there is none, which is
+// reported.
+fn startOf(err: *std.Io.Writer, m: *const tools.Manuscript, loaded: *const tools.walk.Loaded, from: ?[]const u8) !?@FieldType(tools.Play.Options, "start") {
+    const name = from orelse return tools.Play.entry(&m.checked.?, &loaded.story) orelse {
+        try err.print("{s}: error: the story has no section to start at: name one with --from\n", .{report.program});
+        return null;
+    };
+    if (loaded.story.sectionNamed(name)) |id| return id;
+    // a pool's candidate is named as a part is, and is the pool's to pick
+    if (std.mem.findScalarLast(u8, name, '.')) |dot| if (loaded.story.sectionNamed(name[0..dot])) |whole| if (loaded.story.section(whole).kind == .pool) {
+        try err.print("{s}: error: `{s}` is a candidate of the pool `{s}`, which picks it: a play starts at a section, or a part of a scene\n", .{ report.program, name, name[0..dot] });
+        return null;
+    };
+    try err.print("{s}: error: the story has no section or part called `{s}` to start at\n", .{ report.program, name });
+    return null;
+}
+
+const Done = struct { set: []const []const u8, wait: []const []const u8, call: []const []const u8 };
+
+// Starts `session` with what the game has done by then, read as :set, :wait and a package's command read it: the
+// rows, as a player would type them; null when one is refused, which is reported.
+fn startWith(a: std.mem.Allocator, err: *std.Io.Writer, session: *tools.Play, done: Done) !?[]const []const u8 {
+    var given: std.ArrayList(tools.Play.Input) = .empty;
+    var shown: std.ArrayList([]const u8) = .empty;
+    for ([_][]const []const u8{ done.set, done.wait, done.call }, [_][]const u8{ "set", "wait", "call" }) |list, option| for (list) |words| {
+        // read as the command it is written as: `:set`, `:wait`, or a package's own
+        const row = if (std.mem.eql(u8, option, "call")) try std.mem.concat(a, u8, &.{ ":", words }) else try std.mem.concat(a, u8, &.{ ":", option, " ", words });
+        var why: []const u8 = "";
+        const taken = tools.script.read(a, session, row, &why) catch |e| switch (e) {
+            error.OutOfMemory => return e,
+            error.Refused => {
+                try err.print("{s}: error: --{s} `{s}`: {s}\n", .{ report.program, option, words, why });
+                return null;
+            },
+        };
+        const command = taken orelse continue;
+        if (command != .input or (std.mem.eql(u8, option, "call") and command.input != .command)) {
+            try err.print("{s}: error: --call `{s}`: a package's command, as :help lists them, is what the game calls before the story starts\n", .{ report.program, words });
+            return null;
+        }
+        try given.append(a, command.input);
+        try shown.append(a, row);
+    };
+    if (given.items.len > 0) session.startWith(given.items) catch |e| switch (e) {
+        error.OutOfMemory => return e,
+        error.Refused => {
+            try err.print("{s}: error: the story cannot start so: {s}\n", .{ report.program, session.refusal });
+            return null;
+        },
+    };
+    return shown.items;
+}
+
+fn page(init: std.process.Init, err: *std.Io.Writer, p: Page) !u8 {
+    const a = init.arena.allocator();
+    const player = try readWhole(init, err, p.player, max_player) orelse return 1;
+    const style = if (p.style) |path| try readWhole(init, err, path, syntax.max_file) orelse return 1 else "";
+    var m = try read(init, err, p.files) orelse return 1;
+    defer m.deinit();
+    var compiled = try build(err, &m, false) orelse return 1;
+    defer compiled.deinit(init.gpa);
+    if (m.errors() > 0) return 1;
+    const tables = try translations(init, err, &m, &compiled, false, if (p.translation) |*t| t[0..1] else &.{}) orelse return 1;
+    defer for (tables) |t| init.gpa.free(t);
+    const words = if (tables.len > 0) tables[0] else compiled.words;
+    var loaded: tools.walk.Loaded = undefined;
+    if (!try load(init.gpa, err, &loaded, compiled.graph, words)) return 1;
+    defer loaded.deinit();
+    const start = try startOf(err, &m, &loaded, p.from) orelse return 1;
+    // begun here once, so what the page starts from is refused now and not in the page
+    var session: tools.Play = undefined;
+    try session.init(init.gpa, &loaded, .{ .start = start, .leads = try tools.Play.leadsOf(a, joined.options), .delivery = joined.options.delivery, .running = joined.running, .things = joined.options.things });
+    defer session.deinit();
+    const given = try startWith(a, err, &session, .{ .set = p.set, .wait = p.wait, .call = p.call }) orelse return 1;
+    for (given) |row| if (std.mem.findScalar(u8, row, '\n') != null) {
+        try err.print("{s}: error: what a page starts from is written a row each, and this is two: `{s}`\n", .{ report.program, row });
+        return 1;
+    };
+    var html: std.Io.Writer.Allocating = .init(init.gpa);
+    defer html.deinit();
+    try tools.page.write(init.gpa, &html.writer, .{
+        .title = p.title orelse std.fs.path.stem(p.files[0]),
+        .player = player,
+        .graph = compiled.graph,
+        .words = words,
+        .start = .{ .section = loaded.story.section(start).name, .given = given },
+        .style = style,
+    });
+    replaceFile(init.io, std.Io.Dir.cwd(), p.to, html.written()) catch |e| {
+        try report.whole(err, p.to, .err, "cannot be written ({t})", .{e});
+        return 1;
+    };
+    return 0;
+}
+
+/// The longest player a page takes: with a game's packages in it one is far under this.
+const max_player = 64 << 20;
 
 // A play in the terminal: what is told printed, then a prompt, until the player quits or the input ends.
 fn terminal(init: std.process.Init, out: *std.Io.Writer, err: *std.Io.Writer, t: *const tools.transcript.Transcript, p: *tools.Play) !u8 {
@@ -571,6 +676,18 @@ fn read(init: std.process.Init, w: *std.Io.Writer, paths: []const []const u8) !?
 fn readPage(init: std.process.Init, w: *std.Io.Writer, path: []const u8) !?[]const u8 {
     return aegis.own.readFile(init.io, std.Io.Dir.cwd(), path, init.arena.allocator(), .fromRaw(syntax.max_file + 1)) catch |e| {
         try unreadable(w, path, e);
+        return null;
+    };
+}
+
+// What a page is made with beside its story, at most `limit` bytes; null when it cannot be read, which is reported.
+fn readWhole(init: std.process.Init, w: *std.Io.Writer, path: []const u8, limit: usize) !?[]const u8 {
+    return aegis.own.readFile(init.io, std.Io.Dir.cwd(), path, init.arena.allocator(), .fromRaw(limit + 1)) catch |e| {
+        switch (e) {
+            error.FileNotFound => try report.whole(w, path, .err, "there is no such file", .{}),
+            error.StreamTooLong => try report.whole(w, path, .err, "this file is longer than a page may hold ({d} bytes)", .{limit}),
+            else => try report.whole(w, path, .err, "this file cannot be read ({t})", .{e}),
+        }
         return null;
     };
 }
