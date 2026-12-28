@@ -37,7 +37,7 @@ Tables      each starting at a multiple of 8
 | Header field | type | |
 |---|---|---|
 | magic | [8]u8 | `RIVERRUN` or `RIVERTXT` |
-| major | u16 | 3 |
+| major | u16 | 4 |
 | minor | u16 | 0 |
 | flags | u32 | 0 |
 | hash | u64 | XxHash64 of the whole file with these 8 bytes taken as zero |
@@ -61,7 +61,8 @@ Directory entries are in the fixed order of the tables below.
   at `offset + i × stride`, ignoring bytes past the fields it knows.
 - A minor version never changes the meaning of an existing field, table or term, and adds no term: a reader
   cannot step over a term it does not know, so a new one is a new major version. Major 3 added `add` and `sub`
-  (25, 26); a story of major 2 is refused by name, never read without them, and is compiled again.
+  (25, 26), and major 4 marks in a template; a story of an earlier major is refused by name,
+  never read without them, and is compiled again.
 
 ## The graph: `RIVERRUN`
 
@@ -362,11 +363,14 @@ what decides whether it serves a graph is the check below, not the hash.
 ### Templates
 
 ```
-template = { literal | escape | slot }
-escape   = "\" ( "{" | "}" | "|" | "\" )
+template = { literal | escape | slot | mark }
+escape   = "\" ( "{" | "}" | "|" | "[" | "]" | "\" )
 slot     = "{" index [ ":" template { "|" template }
                      | "?" label ":" template { "|" label ":" template } ] "}"
 label    = lowercase letters
+mark     = "[" key [ " " value { "," value } ] [ "/" ] "]" | "[/" key "]"
+key      = letters, digits and "_"
+value    = bytes but "[", "]" and ",", spaces around them aside; between '"' and '"', any of them
 ```
 
 `index` is one or two decimal digits below 32: the slot of the text. `{0}` writes a
@@ -374,12 +378,17 @@ value slot's value. `{2?one:pelt|other:pelts}` writes the branch labelled the pl
 `other` where none is; every labelled slot has `other`, no label twice, and only its kind's labels. `{1:a|b}`
 writes the branch its slot chooses: a `choose` has two
 branches (the condition holds, it does not); alternatives have their arity. A bare
-`|` outside a slot's branches is literal. Branches nest at most 8 deep.
+`|` outside a slot's branches is literal, and so is a `]` that ends no mark. Branches nest at most 8 deep.
+
+`[key value]` opens a mark on the words after it, `[/key]` ends the one of that key opened last, and `[key value/]`
+stands at one place. A mark writes nothing: a reader gives its key, its values out of their quotes, and the bytes of
+the finished words it starts and ends at. What stands between its brackets is its own, a `{` there a byte of a value.
+Every mark is ended in the template, or the branch, it opens in, and at most 16 are open there at once.
 
 A string table **serves** a graph when every text's line id, every cast member's
 display and relation, and every tag value's line are in it, and every template uses its text's slots as the
 graph declares them: a value slot without branches, any other with exactly its
-arity. A cast member's and a tag value's use none: `Strings.words` reads them, their escapes
+arity. A cast member's and a tag value's use none, and hold no mark: `Strings.words` reads them, their escapes
 taken off. A translation may move slots, leave one out, or use one twice.
 
 ## Snapshots: `RRFACTS`

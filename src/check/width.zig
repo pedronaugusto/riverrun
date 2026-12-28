@@ -16,6 +16,7 @@ pub fn measure(text: ast.Text, value: ?u32) usize {
     for (text) |piece| n += switch (piece.kind) {
         .literal => |s| xenoglyph.width.string(s, .{}).raw(),
         .value => value orelse 0,
+        .mark => 0,
         .choose => |ch| @max(measure(ch.then, value), measure(ch.otherwise, value)),
         .alternatives => |alt| blk: {
             var most: usize = 0;

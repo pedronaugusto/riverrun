@@ -6,8 +6,9 @@
 //! straight under a section's heading is the section's own. Inside, a
 //! statement's body is the rows indented further than it.
 //!
-//! A row whose words begin with `[` is a row of brackets: each bracket a tag
-//! or an effect. The rows of brackets first under a heading, a line, a choice
+//! A row whose words are brackets alone is a row of brackets: each bracket a
+//! tag or an effect; with words among them, or a mark's end, it is narration
+//! that begins with a mark. The rows of brackets first under a heading, a line, a choice
 //! or a cast entry are its: its tags, and its effects. Anywhere else a row of
 //! brackets is a step of effects, and a tag there is refused.
 
@@ -18,6 +19,7 @@ const source = @import("source.zig");
 const lines_mod = @import("lines.zig");
 const expr = @import("expr.zig");
 const text_mod = @import("text.zig");
+const brackets_mod = @import("brackets.zig");
 const aegis = @import("aegis");
 
 const Line = lines_mod.Line;
@@ -623,11 +625,8 @@ const Reader = struct {
         while (true) {
             rest = rest.trim();
             if (rest.text.len == 0) break;
-            if (rest.text[0] != '[') {
-                try r.reportAt(rest.span(r.file), "a row of brackets holds brackets alone: `{s}` is in none", .{rest.text});
-                break;
-            }
-            const close = bracketClose(rest.text) orelse {
+            aegis.assert.invariant(rest.text[0] == '[', "a row of brackets holds nothing else: `isBrackets`");
+            const close = brackets_mod.close(rest.text) orelse {
                 try r.reportAt(rest.to(1).span(r.file), "`[` is not closed", .{});
                 break;
             };
@@ -644,19 +643,14 @@ const Reader = struct {
             try r.reportAt(inner.cut(at, at + "·".len).span(r.file), "one tag to a bracket: `[a 1] [b 2]`, never `·`", .{});
             return null;
         }
-        var n: usize = 0;
-        while (n < inner.text.len and (expr.isWord(inner.text[n]) or inner.text[n] == '.')) n += 1;
+        const n = brackets_mod.nameEnd(inner.text);
         if (n == 0) {
             try r.reportAt(whole.span(r.file), "a bracket holds a tag, `[key value]`, or an effect, `[fact = value]` or `[action(…)]`", .{});
             return null;
         }
         const after = inner.from(n);
-        const told = after.trim().text;
         // a sum before `=` is an effect written wrong, which `effect` refuses by name
-        const sum_first = told.len > 0 and (told[0] == '+' or told[0] == '-') and std.mem.findScalar(u8, told, '=') != null;
-        const tells = (after.text.len > 0 and after.text[0] == '(') or std.mem.startsWith(u8, told, "+=") or std.mem.startsWith(u8, told, "-=") or
-            (std.mem.startsWith(u8, told, "=") and !std.mem.startsWith(u8, told, "==")) or sum_first;
-        if (tells) {
+        if (brackets_mod.tells(after.text)) {
             const inside: Line = .{ .indent = l.indent, .text = inner, .id = inner.cut(0, 0) };
             const e = r.effect(inside, inner) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
@@ -673,18 +667,7 @@ const Reader = struct {
             try r.reportAt(whole.span(r.file), "a line's id is `^{s}` at the end of its row, never `[id …]`", .{after.trim().text});
             return null;
         }
-        var values: std.ArrayList([]const u8) = .empty;
-        var spans: std.ArrayList(source.Span) = .empty;
-        var vs = Split.init(after.text, ",");
-        while (vs.next()) |v| {
-            var value = after.cut(vs.last, vs.last + v.len).trim();
-            if (value.text.len == 0) continue;
-            const quoted = value.text.len >= 2 and value.text[0] == '"' and value.text[value.text.len - 1] == '"';
-            if (quoted) value = value.cut(1, value.text.len - 1);
-            try values.append(r.arena, value.text);
-            try spans.append(r.arena, value.span(r.file));
-        }
-        return .{ .tag = .{ .span = whole.span(r.file), .key = r.name(key), .values = try values.toOwnedSlice(r.arena), .spans = try spans.toOwnedSlice(r.arena) } };
+        return .{ .tag = try brackets_mod.tag(r.arena, r.file, whole, key, after) };
     }
 
     // The row of brackets at `r.i`, read into `body`: its tags are the owner's while every row before it was a row
@@ -1166,7 +1149,7 @@ const Reader = struct {
     fn line(r: *Reader, l: Line) Fail!ast.Line {
         if (l.id.text.len > 0) try r.taken.put(r.arena, l.id.at, {});
         const t = l.text;
-        if (t.text.len > 0 and t.text[0] == '[') {
+        if (isBrackets(t.text)) {
             try r.report(l, "brackets stand on a row of their own, under what they belong to; `\\[` writes the mark", .{});
             return error.Invalid;
         }
@@ -1209,16 +1192,6 @@ fn parenClose(t: []const u8, open: usize) ?usize {
         },
         else => {},
     };
-    return null;
-}
-
-// The `]` that closes the bracket `t` begins with, outside quotes.
-fn bracketClose(t: []const u8) ?usize {
-    var quoted = false;
-    for (t, 0..) |c, i| {
-        if (c == '"') quoted = !quoted;
-        if (!quoted and c == ']') return i;
-    }
     return null;
 }
 
@@ -1307,10 +1280,8 @@ fn isElse(t: []const u8) bool {
     return std.mem.eql(u8, std.mem.trim(u8, t[1 .. t.len - 1], " "), "else");
 }
 
-// A row of brackets: its words begin with `[`.
-fn isBrackets(t: []const u8) bool {
-    return t.len > 0 and t[0] == '[';
-}
+// A row of brackets, tags and effects: with words or a mark's end among them it is narration.
+const isBrackets = brackets_mod.alone;
 
 // A name, or `module.name`.
 fn isQualified(s: []const u8) bool {
@@ -1340,38 +1311,6 @@ fn isDecl(t: []const u8) bool {
         std.mem.startsWith(u8, t, "facts (") or std.mem.eql(u8, t, "const:") or std.mem.eql(u8, t, "extern:") or
         std.mem.startsWith(u8, t, "version:");
 }
-
-// Splits on a separator outside quotes.
-const Split = struct {
-    s: []const u8,
-    sep: []const u8,
-    i: usize = 0,
-    /// Where the piece `next` last gave starts.
-    last: usize = 0,
-    done: bool = false,
-
-    fn init(s: []const u8, sep: []const u8) Split {
-        return .{ .s = s, .sep = sep };
-    }
-
-    fn next(p: *Split) ?[]const u8 {
-        if (p.done) return null;
-        var quoted = false;
-        p.last = p.i;
-        var j = p.i;
-        while (j < p.s.len) {
-            if (p.s[j] == '"') quoted = !quoted;
-            if (!quoted and std.mem.startsWith(u8, p.s[j..], p.sep)) {
-                const out = p.s[p.i..j];
-                p.i = j + p.sep.len;
-                return out;
-            }
-            j += 1;
-        }
-        p.done = true;
-        return p.s[p.i..];
-    }
-};
 
 test "a speaker is capitals before a colon, a delivery in parentheses between" {
     try expect.equal(@as(usize, 3), speakerOf("DAD: Go.").?.name);
@@ -1691,7 +1630,7 @@ test "each mark of the earlier syntax is reported where it is written, naming th
         .{ .text = "== a\n  [a 1 · b 2]\n", .line = 2, .col = 8, .message = "one tag to a bracket: `[a 1] [b 2]`, never `·`" },
         .{ .text = "== a\nGo.\n  [id k1]\n", .line = 3, .col = 3, .message = "a line's id is `^k1` at the end of its row, never `[id …]`" },
         .{ .text = "== a\n  [x\n", .line = 2, .col = 3, .message = "`[` is not closed" },
-        .{ .text = "== a\n  [a] b\n", .line = 2, .col = 7, .message = "a row of brackets holds brackets alone: `b` is in none" },
+        .{ .text = "== a\n  [a] b\n", .line = 2, .col = 3, .message = "`[a]` is never ended in these words: `[/a]` ends it, and `[a/]` marks one place; a tag stands on a row of brackets alone, under what it describes" },
         .{ .text = "== a\n  []\n", .line = 2, .col = 3, .message = "a bracket holds a tag, `[key value]`, or an effect, `[fact = value]` or `[action(…)]`" },
         .{ .text = "== a\n  [a.b c]\n", .line = 2, .col = 4, .message = "`a.b` is not a tag's key: a key is letters, digits and `_`" },
         .{ .text = "== a\n  [t]\n    [u]\n", .line = 3, .col = 5, .message = "nothing is indented under a row of brackets" },

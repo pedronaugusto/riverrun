@@ -14,6 +14,7 @@ pub const FlowId = Session_.FlowId;
 pub const Step = Session_.Step;
 pub const Line = Session_.Line;
 pub const Choice = Session_.Choice;
+pub const Mark = @import("run/text.zig").Mark;
 pub const Action = Session_.Action;
 pub const Options = Session_.Options;
 pub const Error = Session_.Error;

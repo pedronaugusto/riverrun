@@ -104,6 +104,7 @@ fn line(c: *Checker, u: *Unit, s: *const ast.Stmt, l: *const ast.Line) Error!voi
     }
     if (l.speaker == null) try lookalike(c, u, l);
     try exprs.text(c, u.scope, l.text);
+    try marks(c, u, l.text);
     try width.check(c, ids.rowOf(s, l.text), l.text, c.options.width.line, "line");
     try tags.check(c, u.scope.module, u.scope.section, u.scope.part, try delivered(c, s, l), .line);
     try ids.give(c, s, u.path, key, l.text);
@@ -115,6 +116,36 @@ fn line(c: *Checker, u: *Unit, s: *const ast.Stmt, l: *const ast.Line) Error!voi
     for (l.effects) |*e| try stmt(c, u, e);
 }
 
+// The marks among a line's or a choice's words, held to the schema as tags are; marks with no words are on nothing.
+fn marks(c: *Checker, u: *const Unit, t: ast.Text) Error!void {
+    if (onlyMarks(t)) |first| try c.err(first, "these marks are on no words, and what has no words is never said: what the game is told on its own is a tag under a line, or an effect", .{});
+    try eachMark(c, u, t);
+}
+
+fn eachMark(c: *Checker, u: *const Unit, t: ast.Text) Error!void {
+    for (t) |*piece| switch (piece.kind) {
+        .literal, .value => {},
+        .mark => |*m| if (m.form != .close) try tags.check(c, u.scope.module, u.scope.section, u.scope.part, (&m.tag)[0..1], .words),
+        .choose => |ch| {
+            try eachMark(c, u, ch.then);
+            try eachMark(c, u, ch.otherwise);
+        },
+        .alternatives => |alt| for (alt.options) |o| try eachMark(c, u, o),
+        .select => |sel| for (sel.branches) |b| try eachMark(c, u, b.text),
+    };
+}
+
+// The first of a text's marks where it holds nothing else.
+fn onlyMarks(t: ast.Text) ?syntax.Span {
+    var first: ?syntax.Span = null;
+    for (t) |piece| switch (piece.kind) {
+        .mark => first = first orelse piece.span,
+        .literal => |w| if (std.mem.trim(u8, w, " \t").len > 0) return null,
+        else => return null,
+    };
+    return first;
+}
+
 // Whether words can come out empty when said: every literal run blank, and every other piece able to say nothing, a
 // `{once: …}` once it is used up, words chosen by a condition, a plural or a gender with a branch of none, or
 // alternatives with an empty one. A value said (`{coins}`) is taken to say something.
@@ -123,6 +154,7 @@ fn canSayNothing(t: ast.Text) bool {
         const empty = switch (piece.kind) {
             .literal => |w| std.mem.trim(u8, w, " \t").len == 0,
             .value => false,
+            .mark => true,
             .choose => |ch| canSayNothing(ch.then) or canSayNothing(ch.otherwise),
             .alternatives => |alt| alt.kind == .once or for (alt.options) |o| {
                 if (canSayNothing(o)) break true;
@@ -258,6 +290,7 @@ fn choice(c: *Checker, u: *Unit, s: *const ast.Stmt, ch: *const ast.Choice) Erro
         if (never(c, k)) try c.warn(k.span, "this choice can never be offered: its condition can never hold", .{});
     }
     try exprs.text(c, u.scope, ch.text);
+    try marks(c, u, ch.text);
     try width.check(c, ids.rowOf(s, ch.text), ch.text, c.options.width.choice, "choice");
     try tags.check(c, u.scope.module, u.scope.section, u.scope.part, s.tags, .choice);
     try ids.give(c, s, u.path, null, ch.text);

@@ -96,6 +96,8 @@ pub const Failure = run.Error || facts.SetError || react.Rules.Error || error{
 pub const Choice = struct {
     number: usize,
     text: []const u8,
+    /// What the game is told about some of `text`.
+    marks: []const run.Mark = &.{},
     open: bool,
     tags: story.Range,
     id: story.LineId,
@@ -638,6 +640,10 @@ fn advance(p: *Play) Failure!void {
             // kept past the flow's next step, as every event is until the next input
             var l = said;
             l.text = try p.events_arena.allocator().dupe(u8, said.text);
+            const marks = try p.events_arena.allocator().dupe(run.Mark, said.marks);
+            // their words are the string table's own bytes
+            for (marks) |*m| m.values = try p.events_arena.allocator().dupe([]const u8, m.values);
+            l.marks = marks;
             l.effects = try p.copied(said.effects);
             try p.flush();
             try p.heading(l.section, l.part);
@@ -650,7 +656,7 @@ fn advance(p: *Play) Failure!void {
             try p.headingTold();
             _ = p.choosing_arena.reset(.retain_capacity);
             const offered = try p.choosing_arena.allocator().alloc(Choice, list.len);
-            for (offered, list, 1..) |*o, c, n| o.* = .{ .number = n, .text = c.text, .open = c.open, .tags = c.tags, .id = c.id };
+            for (offered, list, 1..) |*o, c, n| o.* = .{ .number = n, .text = c.text, .marks = c.marks, .open = c.open, .tags = c.tags, .id = c.id };
             p.choosing = offered;
             try p.push(.{ .choices = offered });
             p.waiting = .choice;

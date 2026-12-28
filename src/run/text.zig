@@ -5,7 +5,9 @@
 //! slot, and only where they are said: one inside a branch that was not
 //! chosen stays where it is. A shuffle's order comes from the seed, so a
 //! replay says the same. What the slots hold is worked out apart from the
-//! words written with it, so a line held can be worded again as it was.
+//! words written with it, so a line held can be worded again as it was, in
+//! another language too. The marks among the words are given beside them, by
+//! where they start and end once every slot is filled.
 
 const std = @import("std");
 const facts = @import("../facts.zig");
@@ -29,13 +31,17 @@ pub fn render(cx: eval.Context, words: *const story.Strings, id: story.TextId) E
 /// they move on with `move`, once the words they gave are said.
 pub fn fill(cx: eval.Context, words: *const story.Strings, id: story.TextId) Error!Filled {
     const t = cx.story.text(id);
-    var filled: Filled = .{ .count = @intCast(t.slots.len) }; // safe: validated to max_slots
+    var filled: Filled = .{ .count = @intCast(t.slots.len), .language = cx.language }; // safe: validated to max_slots
     for (0..t.slots.len) |k| {
         const s = cx.story.slot(t.slots.start + @as(u32, @intCast(k))); // safe: below max_slots
         switch (s.kind) {
             .value => filled.values[k] = try written(cx, s.expr),
             .choose => filled.branches[k] = if (try eval.condition(cx, s.expr)) 0 else 1,
-            .plural => filled.categories[k] = cx.language.pluralOf(words.locale(), (try eval.value(cx, s.expr)).int),
+            .plural => {
+                const n = (try eval.value(cx, s.expr)).int;
+                filled.numbers[k] = n;
+                filled.categories[k] = cx.language.pluralOf(words.locale(), n);
+            },
             .gender => filled.categories[k] = try genderOf(cx, s.expr),
             else => filled.branches[k] = alternative(cx, s),
         }
@@ -46,16 +52,29 @@ pub fn fill(cx: eval.Context, words: *const story.Strings, id: story.TextId) Err
 /// The slots words were written from: one inside a branch that was not shown is not among them.
 pub const Shown = std.bit_set.Static(story.max_slots);
 
-/// A text's words, and the slots they were written from.
-pub const Worded = struct { words: []const u8, shown: Shown };
+/// What the game is told about some of a line's words, `[wave 2]these words[/wave]`, or of one place among them,
+/// `[pause 0.5/]`.
+pub const Mark = struct {
+    key: []const u8,
+    /// Its values as the story writes them, out of their quotes.
+    values: []const []const u8,
+    /// The first byte marked, in the line's text.
+    start: usize,
+    /// Just past the last byte marked; `start` for one place.
+    end: usize,
+};
 
-/// The words of text `id` with its slots as `filled` holds them, in `arena`.
+/// A text's words, the marks among them in the order they open, and the slots they were written from.
+pub const Worded = struct { words: []const u8, marks: []const Mark = &.{}, shown: Shown };
+
+/// The words of text `id` with its slots as `filled` holds them, in `arena`. A plural whose number `filled` keeps is
+/// worded for the table's own locale, whichever table it was filled for.
 pub fn write(arena: std.mem.Allocator, s: *const story.Story, words: *const story.Strings, id: story.TextId, filled: *const Filled) Error!Worded {
     const template = words.template(s.text(id).line) orelse return error.MissingLine;
     var out: std.Io.Writer.Allocating = .init(arena);
-    var showing: Showing = .{ .filled = filled };
+    var showing: Showing = .{ .filled = filled, .arena = arena, .out = &out, .locale = words.locale() };
     story.template.render(template, &showing, &out.writer) catch return error.OutOfMemory;
-    return .{ .words = out.written(), .shown = showing.shown };
+    return .{ .words = out.written(), .marks = showing.marks.items, .shown = showing.shown };
 }
 
 /// Moves each alternative of text `id` in `shown` on, once, however often its words were written: what saying them
@@ -70,10 +89,18 @@ pub fn move(cx: eval.Context, id: story.TextId, shown: Shown) facts.SetError!voi
     }
 }
 
-// Writes from `filled`, keeping which slots it was asked for.
+// Writes from `filled`, keeping which slots it was asked for and where each mark falls.
 const Showing = struct {
     filled: *const Filled,
+    arena: std.mem.Allocator,
+    out: *std.Io.Writer.Allocating,
+    locale: []const u8,
     shown: Shown = .empty,
+    marks: std.ArrayList(Mark) = .empty,
+    /// The marks open where the writing is, by their place in `marks`: a template and each of the branches within
+    /// one another hold at most so many.
+    open: [(story.template.max_depth + 1) * story.template.max_marks]usize = undefined,
+    opened: usize = 0,
 
     pub fn value(s: *Showing, slot: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
         return s.filled.value(slot, w);
@@ -85,7 +112,33 @@ const Showing = struct {
     }
 
     pub fn category(s: *Showing, slot: u8) []const u8 {
-        return s.filled.category(slot);
+        const n = if (slot < s.filled.count) s.filled.numbers[slot] else null;
+        return if (n) |of| s.filled.language.pluralOf(s.locale, of) else s.filled.category(slot);
+    }
+
+    pub fn mark(s: *Showing, m: story.template.Mark, _: *std.Io.Writer) std.Io.Writer.Error!void {
+        const at = s.out.written().len;
+        if (m.form == .close) {
+            var k = s.opened;
+            while (k > 0) {
+                k -= 1;
+                const of = &s.marks.items[s.open[k]];
+                if (!std.mem.eql(u8, of.key, m.key)) continue;
+                of.end = at;
+                @memmove(s.open[k .. s.opened - 1], s.open[k + 1 .. s.opened]);
+                s.opened -= 1;
+                return;
+            }
+            unreachable; // unreachable: a validated template ends only what it opened
+        }
+        var values: std.ArrayList([]const u8) = .empty;
+        var it = m.values();
+        while (it.next()) |v| values.append(s.arena, v) catch return error.WriteFailed;
+        if (m.form == .open) {
+            s.open[s.opened] = s.marks.items.len;
+            s.opened += 1;
+        }
+        s.marks.append(s.arena, .{ .key = m.key, .values = values.items, .start = at, .end = at }) catch return error.WriteFailed;
     }
 };
 
@@ -95,6 +148,11 @@ pub const Filled = struct {
     values: [story.max_slots][]const u8 = @splat(""),
     branches: [story.max_slots]?u8 = @splat(null),
     categories: [story.max_slots][]const u8 = @splat("other"),
+    /// The number each plural is of, where it was worked out this run: a table of another language has other
+    /// categories for it.
+    numbers: [story.max_slots]?i64 = @splat(null),
+    /// What gives a number's category.
+    language: eval.Language = .{},
 
     pub fn value(f: *const Filled, slot: u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
         if (slot < f.count) try w.writeAll(f.values[slot]);

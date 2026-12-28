@@ -818,6 +818,85 @@ test "translation: a title in the string table, a plural that falls back to othe
     try t.end();
 }
 
+test "marks are given by where they fall in the finished words, whatever the values and branches wrote" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  met: bool
+        \\  name: text
+        \\== a
+        \\[b]{name}[/b], the [wave 2, "a, b"]{met: [i]river[/i] | sea}[/wave] moved.[pause 0.5/] \[sic\]
+        \\* { not met } [b]Go[/b] on.
+        \\  -> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    const marks = struct {
+        fn are(want: []const run.Mark, got: []const run.Mark) !void {
+            try expect.equal(want.len, got.len);
+            for (want, got) |w, g| {
+                try std.testing.expectEqualStrings(w.key, g.key);
+                try expect.equal(w.values.len, g.values.len);
+                for (w.values, g.values) |a, b| try std.testing.expectEqualStrings(a, b);
+                try expect.equal(w.start, g.start);
+                try expect.equal(w.end, g.end);
+            }
+        }
+    };
+    // what a player typed is words, brackets and all
+    try t.memory.set(t.fact("name"), .{ .text = "[i]Zoë" });
+    try t.session.start(.fromRaw(0), t.section("a"));
+    const said = (try t.session.next(.fromRaw(0))).line;
+    try std.testing.expectEqualStrings("[i]Zoë, the sea moved. [sic]", said.text);
+    try marks.are(&.{
+        .{ .key = "b", .values = &.{}, .start = 0, .end = 7 },
+        .{ .key = "wave", .values = &.{ "2", "a, b" }, .start = 13, .end = 16 },
+        .{ .key = "pause", .values = &.{"0.5"}, .start = 23, .end = 23 },
+    }, said.marks);
+    const held = (try t.session.held(.fromRaw(0))).?;
+    try marks.are(said.marks, held.marks);
+    const offered = (try t.session.next(.fromRaw(0))).choices;
+    try std.testing.expectEqualStrings("Go on.", offered[0].text);
+    try marks.are(&.{.{ .key = "b", .values = &.{}, .start = 0, .end = 2 }}, offered[0].marks);
+
+    try t.memory.set(t.fact("name"), .{ .text = "Al" });
+    try t.memory.set(t.fact("met"), .{ .boolean = true });
+    try t.session.start(.fromRaw(1), t.section("a"));
+    const met = (try t.session.next(.fromRaw(1))).line;
+    try std.testing.expectEqualStrings("Al, the river moved. [sic]", met.text);
+    try marks.are(&.{
+        .{ .key = "b", .values = &.{}, .start = 0, .end = 2 },
+        .{ .key = "wave", .values = &.{ "2", "a, b" }, .start = 8, .end = 13 },
+        .{ .key = "i", .values = &.{}, .start = 8, .end = 13 },
+        .{ .key = "pause", .values = &.{"0.5"}, .start = 20, .end = 20 },
+    }, met.marks);
+}
+
+test "a line held while its words become another language's has its plural chosen by that language" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  wolves: int
+        \\== a
+        \\{wolves as one: A wolf | other: {wolves} wolves}. ^w1
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    const Rules = struct {
+        fn plural(_: ?*anyopaque, locale: []const u8, n: i64) []const u8 {
+            if (std.mem.eql(u8, locale, "pl")) return if (n == 1) "one" else if (n < 5) "few" else "many";
+            return if (n == 1) "one" else "other";
+        }
+    };
+    t.session.deinit();
+    t.session = try .init(gpa, &t.story, &t.words, t.memory.store(), &t.host, .{ .language = .{ .plural = Rules.plural } });
+    try t.memory.set(t.fact("wolves"), .{ .int = 3 });
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.line("3 wolves.");
+    const bytes = try story.writeStrings(gpa, &.{.{ .id = try story.lineId("w1"), .id_text = "w1", .template = "{0?one:Wilk|few:{1} wilki|many:{1} wilków|other:{1} wilka}." }}, "pl", t.story.hash());
+    defer gpa.free(bytes);
+    const polish: story.Strings = try .init(bytes, .{});
+    t.session.words = &polish;
+    try std.testing.expectEqualStrings("3 wilki.", (try t.session.held(.fromRaw(0))).?.text);
+}
+
 test "a weighted pool draws by weight, the same draws in a replay" {
     const t = try Told.init(gpa, &.{
         \\== talk

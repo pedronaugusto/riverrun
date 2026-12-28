@@ -152,9 +152,11 @@ line's text is exactly what follows `:`, never assembled from pieces at run time
   (`masculine`, `feminine`, `neuter`, `other`), each language's string table labels its own, and `other`, which
   every language falls back to, is required.
 
+- `[wave]these words[/wave]` and `[pause 0.5/]`, what the game is told about some of the words ("Marks", below).
+
 Braces nest at most 8 deep in a line's words, as the string table's templates do. `\{`, `\}`, `\[`, `\]`, `\^` and
-`\#` write the mark itself, so a narration row that begins with a bracket is
-written `\[`, words that end in `^word` are written `\^word`, and a `#` alone among words is written `\#`.
+`\#` write the mark itself, so a bracket the player reads is written `\[`, words that end in `^word` are written
+`\^word`, and a `#` alone among words is written `\#`.
 
 **A line's id** is `^` and the id at the end of its row, after one space or more: `MUM: You could still play,
 Frank. ^k7f3a2`. Letters, digits, `_` and `-`. It is riverrun's reserved `id` tag, which `riverrun tag` writes and
@@ -169,7 +171,8 @@ A delivery where the host names no key is an error.
 ### Brackets: what the game is told
 
 `[ … ]` holds one thing for the game: a **tag** or an **effect**. Brackets stand on rows of their own, several to a
-row, and a row of brackets holds brackets and nothing else (a comment aside):
+row, and a row of brackets holds brackets and nothing else (a comment aside). Among a line's words a bracket is a
+**mark**, below.
 
 - **a tag,** `[key]` or `[key value, value]`: a key and its values, separated by commas. A quoted value is words,
   and holds `,`, `]` and `//` as words: `[line "the scholarship · the city"]`.
@@ -225,6 +228,37 @@ the schema marks `leads` carries the flow on into the host's mechanic; a value i
 `[title "…"]`) is words a player reads, which go into the string table under an id made of where the tag stands,
 so a translation carries them and a typo fixed keeps them; and a value it leaves to a judge is held to the story by
 the package that defines the key (`[every week]` names one of a calendar's units).
+
+### Marks: what the game is told about some of the words
+
+A bracket among a line's or a choice's words tells the game something about those words alone: `ADA: The [wave 2]whole
+river[/wave] moved.[pause 0.5/]`. It is a tag that has a place in the words. `[key]` or `[key value, value]` opens a
+mark and `[/key]` ends it; `[key value/]` stands at one point and marks no words. The game is handed the line clean,
+`The whole river moved.`, and beside it each mark: its key, its values, and where it starts and ends in those words,
+in bytes, worked out after every value and branch is written, so a mark around `{name}` is as long as the name.
+
+- **The same form as a tag, and the same schema.** A mark's key is one the vocabulary declares for `words`
+  (`.on = .{ .words = true }`), typed as any key is, so `[wvae]` fails the check with its place. A name followed by
+  `=` or `(` is an effect, which stands on a row of its own, and the reader says so. A mark's values are taken as
+  written, never worked out: `{` in one is a brace.
+- **Marks may nest and may overlap:** `[/key]` ends the mark of that key opened last, whatever else is open. A game
+  that wants a tree refuses the overlap itself; the runtime gives positions, which hold either.
+- **Every run of words ends what it opens.** A mark opened in a branch, `{met: [b]Ada[/b] | She}`, ends in it, and one
+  opened outside a branch ends outside it: so whatever is chosen, what the game is handed is whole. A mark never
+  ended, and an end of nothing opened, are errors at the bracket. *Protects:* a voice, a colour or a sound that would
+  run on past its words in the one branch nobody tested.
+- **Values are never read for marks.** What a player typed into `{name}` is words, brackets and all.
+- **A row that begins with a bracket** is a row of brackets while it holds brackets alone, none of them a `[/key]` or
+  a `[key/]`. With words after it, or with one of those, it is narration that begins with a mark. `\[` and `\]` are
+  the marks themselves.
+- **Translations** carry the marks, since only the translator knows which words of theirs the wave is on. Held to the
+  story, a translation may move them, and use one twice; one the line has not is an error, one left out a warning.
+- **Marks take no width,** and a line of marks and no words says nothing: a pause between two lines is a tag's or an
+  effect's, and the check says so.
+
+At most 16 are open at once.
+
+Built: all of it.
 
 ### Choices, gathers and conditions
 
@@ -352,9 +386,10 @@ statement   = line | flow
 line        = [ SPEAKER [ " (" words ")" ] ": " ] words
 flow        = "->" ( place | "end" ) [ "->" ] | "<-"
             | "{" expr ":" flow "|" flow "}"
-words       = { text | escape | "{" expr "}" | "{" expr ":" words "|" words "}"
+words       = { text | escape | mark | "{" expr "}" | "{" expr ":" words "|" words "}"
               | "{" ( "seq" | "cycle" | "once" | "shuffle" ) ":" words { "|" words } "}"
               | "{" expr "as" label ":" words { "|" label ":" words } "}" }
+mark        = "[" name [ value { "," value } ] [ "/" ] "]" | "[/" name "]"   ; each ended in the words it opened in
 label       = "zero" | "one" | "two" | "few" | "many" | "masculine" | "feminine" | "neuter" | "other"
 escape      = "\{" | "\}" | "\[" | "\]" | "\^" | "\#"
 

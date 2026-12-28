@@ -60,6 +60,15 @@ po/fr.po:14:8-14:31: warning: these words were made for an older line, `The rive
 A line with no words, or with words made for an older line, is a warning, and an error with `--release`; a value the
 line has not is always an error.
 
+A bracket among a line's words marks some of them for the game, or one place in them:
+
+```
+ADA: The [wave 2]whole river[/wave] moved.[pause 0.5/]
+```
+
+The session's `line.text` is `The whole river moved.`, and `line.marks` holds `wave` with `2` on bytes 4 to 15, and
+`pause` with `0.5` at byte 22, both worked out after every value is put in.
+
 `riverrun play` starts where the game starts the story (or `--from SECTION`), with what the game has done
 (`--set 'spot = door'`, `--wait 27`, `--call 'start bounty target=wolf'`), and runs the story's rules and its
 packages' runtimes as the game does. In a terminal a writer types a choice's number, an outcome when one is asked,

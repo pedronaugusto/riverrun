@@ -6,8 +6,8 @@
 //! each row that says something, with its indentation, its words and the id
 //! at its end, its comment gone.
 //!
-//! A comment is `//` at the start of a row's words or after a space; in a row
-//! of brackets, not inside a quoted value. An id is `^` and letters, digits,
+//! A comment is `//` at the start of a row's words or after a space, but not
+//! inside a bracket's quoted value. An id is `^` and letters, digits,
 //! `_` and `-`, the last of a row's words, after a space.
 
 const std = @import("std");
@@ -137,14 +137,15 @@ fn rowOf(content: source.Placed, ending: ast.Row.Ending) ast.Row {
     return row;
 }
 
-// Where a row's comment starts, at `//` at the start of its words or after a space; in a row of brackets, outside
-// quotes.
+// Where a row's comment starts, at `//` at the start of its words or after a space; in a bracket, outside quotes.
 fn commentAt(s: []const u8) ?usize {
-    const brackets = s.len > 0 and s[0] == '[';
+    var bracket = false;
     var quoted = false;
     for (s, 0..) |c, i| {
-        if (brackets and c == '"') quoted = !quoted;
+        if (bracket and c == '"') quoted = !quoted;
         if (quoted) continue;
+        if (c == '[' and (i == 0 or s[i - 1] != '\\')) bracket = true;
+        if (c == ']') bracket = false;
         if (c == '/' and i + 1 < s.len and s[i + 1] == '/' and (i == 0 or s[i - 1] == ' ')) return i;
     }
     return null;
@@ -196,6 +197,14 @@ test "a line loses its comment and keeps its id apart; its row keeps both" {
     try std.testing.expectEqualStrings("// why", s.rows[5].comment);
     try expect.equal(ast.Row.Ending.none, s.rows[5].ending);
     try expect.equal(@as(usize, 0), diags.list.items.len);
+}
+
+test "a comment ends words that hold a bracket, and a bracket's quoted value holds what looks like one" {
+    const words = "He [note \"a // b\"/]said \"so\" // why";
+    try expect.equal(@as(?usize, std.mem.find(u8, words, "// why")), commentAt(words));
+    // a bracket written as itself opens none, so its quote is a character
+    try expect.equal(@as(?usize, 7), commentAt("a \\[\"b // c"));
+    try expect.equal(@as(?usize, 5), commentAt("[a]  // b"));
 }
 
 test "words that only look like an id are words" {

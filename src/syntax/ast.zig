@@ -331,9 +331,27 @@ pub const Piece = struct {
         choose: struct { cond: Expr, then: Text, otherwise: Text },
         /// `{seq: a | b | c}`, `{cycle: …}`, `{once: …}`, `{shuffle: …}`
         alternatives: struct { kind: Alternatives, options: []const Text },
+        /// `[wave]`, `[/wave]`, `[pause 0.5/]`: what the game is told about some of the words, or at one place in them.
+        mark: Mark,
         /// `{count as one: pelt | other: pelts}`, `{marta as feminine: she | other: they}`: words chosen by a
         /// plural category or a gender, each branch labelled by one.
         select: struct { operand: Expr, branches: []const Branch },
+    };
+};
+
+/// A tag among a line's words: where the words it is about begin, where they end, or both at once.
+pub const Mark = struct {
+    /// Its key, and its values where it opens or stands; the bracket is its span.
+    tag: Tag,
+    form: Form,
+
+    pub const Form = enum {
+        /// `[wave 2]`: the words after it are marked.
+        open,
+        /// `[/wave]`: ends the mark of its key opened last.
+        close,
+        /// `[pause 0.5/]`: at this place, about no words.
+        point,
     };
 };
 

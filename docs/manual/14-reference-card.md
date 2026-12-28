@@ -17,6 +17,7 @@ Every mark of river on one page. Each row below is a row of one story, `stories/
 | `<-` | back to where the section was called from | [5](05-scenes-and-flow.md) |
 | `{ … }` | the story asks: a condition, a value, words chosen | [3](03-remembering.md), [6](06-text-that-varies.md) |
 | `[ … ]` | the game is told: a tag or an effect | [4](04-telling-the-game.md) |
+| `[key]…[/key]`, `[key/]` | among a line's words: a mark on some of them, or at one place | [4](04-telling-the-game.md) |
 | `( … )` | qualifies what stands before it: a delivery, a scope, a section's kind, a fact's mark | [3](03-remembering.md), [4](04-telling-the-game.md), [8](08-pools.md) |
 | `^id` | a line's or a choice's id | [6](06-text-that-varies.md) |
 | `\` | the mark after it as a word: `\{`, `\}`, `\[`, `\]`, `\^`, `\#` | below |
@@ -89,6 +90,7 @@ ADA: That's {fare - 1 + told} more.                     // a sum
 OTTO: {seq: Wet. | Still wet. | Wetter.}                // each in turn, then the last
 OTTO: {cycle: Hm. | Ha. | Ho.}                          // each in turn, round again
 OTTO: Ferry{once: , at last}.                           // each in turn, then nothing
+OTTO: I said [loud]ferry[/loud].[pause 0.5/]            // a mark on some of the words, and one at a place
 OTTO: {shuffle: Rain. | Wind. | Mud.}                   // in an order drawn afresh each time round
 Ten \{ braces \}, a \[ bracket \], a \^ and a \#.       // the marks themselves, as words
 ```
@@ -260,6 +262,7 @@ ADA: That's 2 more.
 OTTO: Wet.
 OTTO: Hm.
 OTTO: Ferry, at last.
+OTTO: I said [loud]ferry[/loud].[pause 0.5/]
 OTTO: Rain.
 Ten { braces }, a [ bracket ], a ^ and a #.
 == barks
@@ -330,9 +333,10 @@ statement   = line | flow
 line        = [ SPEAKER [ " (" words ")" ] ": " ] words
 flow        = "->" ( place | "end" ) [ "->" ] | "<-"
             | "{" expr ":" flow "|" flow "}"
-words       = { text | escape | "{" expr "}" | "{" expr ":" words "|" words "}"
+words       = { text | escape | mark | "{" expr "}" | "{" expr ":" words "|" words "}"
               | "{" ( "seq" | "cycle" | "once" | "shuffle" ) ":" words { "|" words } "}"
               | "{" expr "as" label ":" words { "|" label ":" words } "}" }
+mark        = "[" name [ value { "," value } ] [ "/" ] "]" | "[/" name "]"   ; each ended in the words it opened in
 label       = "zero" | "one" | "two" | "few" | "many" | "masculine" | "feminine" | "neuter" | "other"
 escape      = "\{" | "\}" | "\[" | "\]" | "\^" | "\#"
 

@@ -287,7 +287,7 @@ pub fn place(c: *Compiler) Error![]const u8 {
 pub fn escaped(arena: std.mem.Allocator, words: []const u8) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (words) |ch| {
-        if (ch == '\\' or ch == '{' or ch == '}' or ch == '|') try out.append(arena, '\\');
+        if (story.template.special(ch)) try out.append(arena, '\\');
         try out.append(arena, ch);
     }
     return out.items;

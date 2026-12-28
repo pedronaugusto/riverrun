@@ -90,6 +90,8 @@ pub const Line = struct {
     /// Null for narration.
     speaker: ?story_.CastId,
     text: []const u8,
+    /// What the game is told about some of `text`, or about one place in it, in the order they open.
+    marks: []const text.Mark = &.{},
     tags: story_.Range,
     /// To apply if the line is delivered, and only then.
     effects: []const facts.Effect,
@@ -98,6 +100,8 @@ pub const Line = struct {
 pub const Choice = struct {
     id: story_.LineId,
     text: []const u8,
+    /// As a line's.
+    marks: []const text.Mark = &.{},
     /// A closed choice is offered so it can be shown locked; it cannot be chosen.
     open: bool,
     tags: story_.Range,
@@ -206,7 +210,7 @@ pub fn held(s: *Session, id: FlowId) Error!?Line {
     const list = try emitted(cx, l.effects);
     if (hand.filled == null) f.hand.?.filled = try text.fill(cx, s.words, l.text);
     const worded = try text.write(cx.arena, s.story, s.words, l.text, &f.hand.?.filled.?);
-    return s.lineOf(hand.node, l, worded.words, n.tags, list);
+    return s.lineOf(hand.node, l, &worded, n.tags, list);
 }
 
 /// Takes choice `i` of those `next` offered.
@@ -442,7 +446,7 @@ fn line(s: *Session, f: *Flow, at: NodeId, l: LineStep, tags: story_.Range) Erro
     f.pending = owed;
     f.hand = .{ .node = at, .filled = filled };
     f.told_effects = l.effects;
-    return .{ .line = s.lineOf(at, l, worded.words, tags, list) };
+    return .{ .line = s.lineOf(at, l, &worded, tags, list) };
 }
 
 // The story's effects `r` as the host receives them, each over what those before it leave.
@@ -452,9 +456,9 @@ fn emitted(cx: eval.Context, r: story_.Range) Error![]const facts.Effect {
 }
 
 // The line at `at` as the host is handed it: its words, with where it is and its effects.
-fn lineOf(s: *Session, at: NodeId, l: LineStep, words: []const u8, tags: story_.Range, list: []const facts.Effect) Line {
+fn lineOf(s: *Session, at: NodeId, l: LineStep, said: *const text.Worded, tags: story_.Range, list: []const facts.Effect) Line {
     const where = s.places.where(s.story, at) orelse unreachable; // unreachable: a flow reaches only the steps of sections' walks
-    return .{ .id = s.story.text(l.text).line, .section = where.section, .part = where.part, .speaker = l.speaker, .text = words, .tags = tags, .effects = list };
+    return .{ .id = s.story.text(l.text).line, .section = where.section, .part = where.part, .speaker = l.speaker, .text = said.words, .marks = said.marks, .tags = tags, .effects = list };
 }
 
 // The choices offered at `at`, or null when none is open and the flow goes past them.
@@ -471,7 +475,7 @@ fn offer(s: *Session, f: *Flow, at: NodeId, r: story_.Range) Error!?[]const Choi
         any_open = any_open or open;
         const filled = try text.fill(cx, s.words, c.text);
         const worded = try text.write(cx.arena, s.story, s.words, c.text, &filled);
-        list[p.len] = .{ .id = s.story.text(c.text).line, .text = worded.words, .open = open, .tags = c.tags };
+        list[p.len] = .{ .id = s.story.text(c.text).line, .text = worded.words, .marks = worded.marks, .open = open, .tags = c.tags };
         shown[p.len] = worded.shown;
         p.offered[p.len] = @intCast(k); // safe: below max_choices
         p.open[p.len] = open;

@@ -337,6 +337,7 @@ const Holding = struct {
             return own;
         };
         try h.fits(e, use);
+        if (!try h.marks(e, template, older)) return own;
         return .{ .id = id, .words = e.words };
     }
 
@@ -349,7 +350,8 @@ const Holding = struct {
     fn misfit(h: *Holding, e: *const Entry, use: Use, why: story.template.Error) error{OutOfMemory}!void {
         const at = e.words_span;
         switch (why) {
-            error.BadTemplate => try h.err(at, "a mark is out of place in these words: a place is `{{0}}`, its branches `{{0:…|…}}`, and `\\{{`, `\\}}`, `\\|` and `\\\\` are the marks themselves", .{}),
+            error.BadTemplate => try h.err(at, "a mark is out of place in these words: a place is `{{0}}`, its branches `{{0:…|…}}`, and `\\{{`, `\\}}`, `\\|`, `\\[` and `\\\\` are the marks themselves", .{}),
+            error.BadMark => try h.err(at, "a mark in these words is not closed, never ended where it opens, or ends none: `[key]these words[/key]`, `[key/]` at one place, at most {d} open at once, and `\\[` is the mark itself", .{story.template.max_marks}),
             error.NestsTooDeep => try h.err(at, "places nest deeper than {d} in these words", .{story.template.max_depth}),
             error.SlotOutOfRange => try h.err(at, "these words use a place the line has not: it has {s}", .{try h.forms(use)}),
             error.SlotMisused, error.WrongBranches => try h.err(at, "these words use a place as the line does not: it has {s}", .{try h.forms(use)}),
@@ -358,6 +360,41 @@ const Holding = struct {
                 try std.mem.join(h.arena, ", ", &story.template.gender_categories),
             }),
         }
+    }
+
+    // The marks a translation's words have against the line's: one the line has not is an error, one left out a
+    // warning. Whether they are the line's. Words made for an older line have marks of its own, and that was said.
+    fn marks(h: *Holding, e: *const Entry, template: []const u8, older: bool) error{OutOfMemory}!bool {
+        const of = try h.marksOf(template);
+        const has = try h.marksOf(e.words);
+        for (has) |m| if (!among(of, m)) {
+            if (!older) try h.err(e.words_span, "`{s}` marks these words, and the line has no such mark: it has {s}", .{ m, if (of.len == 0) "none" else try std.mem.join(h.arena, ", ", of) });
+            return false;
+        };
+        if (!older) for (of) |m| if (!among(has, m)) try h.diags.add(h.gpa, e.words_span, .warning, "the line is marked `{s}`, and these words are not", .{m});
+        return true;
+    }
+
+    // Each mark a validated template opens or stands, written one way, once.
+    fn marksOf(h: *Holding, template: []const u8) error{OutOfMemory}![]const []const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        var i: usize = 0;
+        while (i < template.len) switch (template[i]) {
+            '\\' => i += 2,
+            '[' => {
+                const m = story.template.Mark.at(template, i) orelse unreachable; // unreachable: validated
+                i = m.end;
+                if (m.form == .close) continue;
+                var values: std.ArrayList([]const u8) = .empty;
+                var it = m.values();
+                while (it.next()) |v| try values.append(h.arena, v);
+                var w: std.Io.Writer.Allocating = .init(h.arena);
+                story.template.Mark.write(&w.writer, m.form, m.key, values.items) catch return error.OutOfMemory;
+                if (!among(out.items, w.written())) try out.append(h.arena, w.written());
+            },
+            else => i += 1,
+        };
+        return out.items;
     }
 
     // A line's places, each as a translation uses it, with what it holds: `{0}` (coins), `{1:…|…}` (met).
@@ -402,6 +439,11 @@ const Holding = struct {
     }
 };
 
+fn among(list: []const []const u8, word: []const u8) bool {
+    for (list) |w| if (std.mem.eql(u8, w, word)) return true;
+    return false;
+}
+
 // The columns a validated template takes at its widest, from `i` to its end or its branch's: a value counts `value`,
 // and words chosen as the widest of them.
 fn widest(t: []const u8, i: *usize, value: usize, in_branch: bool) usize {
@@ -412,6 +454,7 @@ fn widest(t: []const u8, i: *usize, value: usize, in_branch: bool) usize {
             i.* += 2;
         },
         '}' => return n,
+        '[' => i.* = (story.template.Mark.at(t, i.*) orelse unreachable).end, // unreachable: validated
         '|' => {
             if (in_branch) return n;
             n += 1;
@@ -431,7 +474,7 @@ fn widest(t: []const u8, i: *usize, value: usize, in_branch: bool) usize {
             n += most;
         },
         else => {
-            const end = std.mem.findAnyPos(u8, t, i.*, "\\{}|") orelse t.len;
+            const end = std.mem.findAnyPos(u8, t, i.*, "\\{}|[") orelse t.len;
             n += columns(t[i.*..end]);
             i.* = end;
         },

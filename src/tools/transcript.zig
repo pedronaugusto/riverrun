@@ -7,7 +7,7 @@
 //!
 //!     == hide_1969                      a section the flow came to (`= part` a part)
 //!       [listen] [count 20]             its tags, as written under it
-//!     MUM: You could still play, Frank. a line
+//!     MUM: You could [b]still[/b] play. a line, what marks its words as the story writes it
 //!       [at 9.5] [heard piano]          the line's tags, then its effects
 //!       [carried += play]
 //!     The piano is locked.              narration (`\` before a first mark of these)
@@ -76,11 +76,9 @@ pub const Transcript = struct {
                         try w.writeByte(')');
                         try t.off(w);
                     };
-                    try w.print(": {s}", .{l.text});
-                } else {
-                    if (l.text.len > 0 and std.mem.findScalar(u8, "=*>?![-\\", l.text[0]) != null) try w.writeByte('\\');
-                    try w.writeAll(l.text);
-                }
+                    try w.writeAll(": ");
+                } else if (l.text.len > 0 and std.mem.findScalar(u8, "=*>?![-\\", l.text[0]) != null) try w.writeByte('\\');
+                try marked(w, l.text, l.marks);
                 try t.lineId(w, l.tags);
                 try w.writeByte('\n');
                 try t.tagsRow(w, l.tags, 2, delivery);
@@ -95,7 +93,8 @@ pub const Transcript = struct {
                     try w.writeAll(" (closed)");
                     try t.off(w);
                 }
-                try w.print(" {s}", .{c.text});
+                try w.writeByte(' ');
+                try marked(w, c.text, c.marks);
                 try t.lineId(w, c.tags);
                 try w.writeByte('\n');
                 try t.tagsRow(w, c.tags, 2, null);
@@ -127,6 +126,29 @@ pub const Transcript = struct {
             },
             .end => try t.mark(w, .dim, "-> end", .{}),
             .stopped => |stop| try t.stopped(w, stop),
+        }
+    }
+
+    // A line's words with each mark written where the story has it: `The [wave 2]river[/wave] moved.`. Where several
+    // fall at one place, those that end there come first, the last opened before the others, then those that open.
+    fn marked(w: *Writer, words: []const u8, marks: []const runtime.run.Mark) Writer.Error!void {
+        const Mark = story.template.Mark;
+        var from: usize = 0;
+        while (true) {
+            // the nearest place past `from` where a mark opens or ends
+            var to: usize = words.len;
+            for (marks) |m| for ([_]usize{ m.start, m.end }) |at| {
+                if (at > from) to = @min(to, at);
+            };
+            var i = marks.len;
+            while (i > 0) {
+                i -= 1;
+                if (marks[i].end == from and marks[i].start < from) try Mark.write(w, .close, marks[i].key, &.{});
+            }
+            for (marks) |m| if (m.start == from) try Mark.write(w, if (m.end == from) .point else .open, m.key, m.values);
+            if (from == words.len) return;
+            try w.writeAll(words[from..to]);
+            from = to;
         }
     }
 

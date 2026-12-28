@@ -95,8 +95,9 @@ pub const Schema = struct {
     /// none has once its packages' keys are joined in.
     open: bool = false,
 
-    /// Where a tag stands.
-    pub const Place = enum { cast, section, part, line, choice };
+    /// Where a tag stands: on a cast entry, a section, a part, a line or a choice, or among a line's or a choice's
+    /// words, `[wave]these words[/wave]`.
+    pub const Place = enum { cast, section, part, line, choice, words };
 
     pub const Places = struct {
         cast: bool = false,
@@ -104,6 +105,8 @@ pub const Schema = struct {
         part: bool = false,
         line: bool = false,
         choice: bool = false,
+        /// Among the words: a mark, whose values the game reads and no player does.
+        words: bool = false,
 
         pub fn has(p: Places, at: Schema.Place) bool {
             return switch (at) {

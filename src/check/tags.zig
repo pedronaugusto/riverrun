@@ -102,6 +102,7 @@ fn placeName(at: Schema.Place) []const u8 {
         .part => "part",
         .line => "line",
         .choice => "choice",
+        .words => "line's words",
     };
 }
 

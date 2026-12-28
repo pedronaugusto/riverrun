@@ -4,8 +4,24 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- A bracket among a line's or a choice's words is a mark, where it was words: `He said [sic] so.` reports a mark never
+  ended, and `\[sic\]` writes the brackets a player reads. A tag's value that ends in `/` is quoted.
+- The compiled format is version 4: a template holds marks, and `[` and `]` that are words are escaped in it. A story
+  of an earlier version is refused as `UnsupportedVersion` and compiled again.
+- `syntax.ast.Piece.Kind` has `mark`, and `check.Checker.Schema.Place` has `words`: a `switch` that lists them all
+  names it.
+- `story.template.Error` has `BadMark`, which `story.template.validate` and `story.checkStrings` give; what
+  `story.template.render` is given has a `mark` beside `value`, `branch` and `category`.
+
 ### Added
 
+- Marks: `The [wave 2]whole river[/wave] moved.[pause 0.5/]` tells the game about some of a line's words, or about one
+  place in them. `run.Line.marks` and `run.Choice.marks` give each by its key, its values and the bytes of the finished
+  text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
+  tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
+  an error at its place. A translation is held to the line's marks.
 - Translations, as gettext PO files. `riverrun translate --to po/fr.po --locale fr FILE…` writes a language's file, an
   entry a line by its id with who speaks and what each place holds, and brings it up to date after an edit: a reworded
   line keeps its words, marked `fuzzy` beside the line they were made for, and one gone from the story is kept to come
@@ -20,6 +36,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Fixed
 
+- A line held while the session is given another language's words has its plurals chosen by that language, where they
+  kept the category of the first.
 - A line, a choice or an effect with tags under it is placed at its own row by `compile.Compiler.Where`, where it was
   placed at its last tag, which a run-time error then showed.
 

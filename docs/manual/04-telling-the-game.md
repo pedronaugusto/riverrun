@@ -64,9 +64,9 @@ play the music it calls `rain_on_water` under this section. Some keys take no va
 some several, separated by commas.
 
 Which keys there are, where each may stand, and what values each takes, is the game's to say: they are the game's
-vocabulary, and the checker holds every tag to it. This manual's game knows six: `music` and `picture` on a section,
-`picture` on a part ([chapter 5](05-scenes-and-flow.md)), `sound` and `pause` on a line, `marked` on a choice, and
-`delivery` (below). Your game has its own, and its people say what they are.
+vocabulary, and the checker holds every tag to it. This manual's game knows seven: `music` and `picture` on a section,
+`picture` on a part ([chapter 5](05-scenes-and-flow.md)), `sound` and `pause` on a line, `marked` on a choice,
+`delivery`, and `loud` on some of a line's words (both below). Your game has its own, and its people say what they are.
 
 A quoted value is words, and may hold commas: `[caption "Hollin, at night"]`, in a game with a `caption` key.
 
@@ -141,6 +141,23 @@ Words in parentheses after a speaker, before the colon, say how the line is deli
 does. They are not part of what Ada says. The game takes them as one of the line's tags: in this manual's game, words
 for the actor, the captioner and the translator. Another game may take only a list it knows, `(whispering)`,
 `(laughing)`, and animate or voice each. A game that takes none refuses a delivery.
+
+## Marks: some of the words
+
+```river
+OTTO: I said [loud]ferry[/loud].[pause 0.5/]            // a mark on some of the words, and one at a place
+```
+
+A bracket among a line's words says something about those words alone. `[loud]` begins and `[/loud]` ends, and the
+game shows what stands between them larger; `[pause 0.5/]`, with its `/` at the end, stands at one place, where the
+game stops for half a second. The player reads `I said ferry.`, and the game is told which of those letters are loud.
+A choice's words may be marked too.
+
+A mark is a tag with a place: the game says which it knows and what they take, and the checker holds each to it. It
+also sees that every mark is ended, and in the same words it began in, so in `{asked: [loud]Twice[/loud] | Once}.`
+the end stands in the branch the beginning does.
+
+A row of brackets and nothing else is still tags and effects. To have the player read a bracket, write `\[`.
 
 ## Playing it
 

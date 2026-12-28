@@ -5,7 +5,8 @@
 //! the reserved scope, named for the line and the slot so it survives a
 //! recompiled story; a selection a plural or gender slot whose branches the
 //! template labels by category, `{0?one:pelt|other:pelts}`, so a
-//! translation labels its own language's.
+//! translation labels its own language's. A mark is the template's alone,
+//! written where the words have it.
 
 const std = @import("std");
 const syntax = @import("../syntax.zig");
@@ -32,8 +33,15 @@ pub fn text(c: *Compiler, id: []const u8, t: ast.Text) Error!story.TextId {
 fn pieces(c: *Compiler, w: *Writing, t: ast.Text) Error!void {
     for (t) |*piece| switch (piece.kind) {
         .literal => |s| for (s) |ch| {
-            if (ch == '\\' or ch == '{' or ch == '}' or ch == '|') try w.template.append(c.arena, '\\');
+            if (story.template.special(ch)) try w.template.append(c.arena, '\\');
             try w.template.append(c.arena, ch);
+        },
+        .mark => |m| {
+            var out: std.Io.Writer.Allocating = .init(c.arena);
+            story.template.Mark.write(&out.writer, switch (m.form) {
+                inline else => |f| @field(story.template.Mark.Form, @tagName(f)),
+            }, m.tag.key.text, m.tag.values) catch return error.OutOfMemory;
+            try w.template.appendSlice(c.arena, out.written());
         },
         .value => |*e| {
             const i = try slot(c, w, .{ .kind = .value, .expr = try exprs.value(c, e) });

@@ -220,8 +220,10 @@ const schema: riverrun.check.Schema = .{
         .{ .name = "picture", .on = .{ .section = true, .part = true }, .value = .word },
         // a sound the game plays as a line is said
         .{ .name = "sound", .on = .{ .line = true }, .value = .word },
-        // how long the game holds a line before the next, in seconds
-        .{ .name = "pause", .on = .{ .line = true }, .value = .number },
+        // how long the game holds a line before the next, or stops in the middle of one, in seconds
+        .{ .name = "pause", .on = .{ .line = true, .words = true }, .value = .number },
+        // words of a line the game shows larger
+        .{ .name = "loud", .on = .{ .words = true } },
         // a choice the game shows with a mark beside it: one that matters
         .{ .name = "marked", .on = .{ .choice = true } },
         // how a line is said, `ADA (quietly):`: words for the actor and the translator

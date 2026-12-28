@@ -2,14 +2,17 @@
 //! `{ condition: these words | those words }` for words chosen by a
 //! condition, and `{seq: a | b | c}`, `{cycle: …}`, `{once: …}` and
 //! `{shuffle: …}` for alternatives, and `{ count as one: pelt | other: pelts }`
-//! for words chosen by a plural category or a gender. `\{`, `\}`, `\[`, `\]`, `\^`
-//! and `\#` are the marks themselves.
+//! for words chosen by a plural category or a gender. `[wave]these[/wave]`
+//! marks some of the words for the game, and `[pause/]` one place in them;
+//! what a run of words opens it ends. `\{`, `\}`, `\[`, `\]`, `\^` and `\#`
+//! are the marks themselves.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
 const ast = @import("ast.zig");
 const source = @import("source.zig");
 const expr = @import("expr.zig");
+const brackets = @import("brackets.zig");
 const aegis = @import("aegis");
 
 pub const Error = expr.Error;
@@ -17,6 +20,9 @@ pub const Error = expr.Error;
 /// How deep braces nest in words: as deep as the string table's templates nest branches. A brace past it is
 /// refused where it opens, so reading words, and everything that walks what they read to, recurses no deeper.
 pub const max_nesting = 8;
+
+/// The most marks open at once in a run of words: as many as the string table's templates hold open.
+pub const max_marks = 16;
 
 /// Reads `words`, of file `file`, into its pieces, each placed where it is written.
 pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, words: source.Placed) Error!ast.Text {
@@ -27,6 +33,7 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
     }
     var pieces: std.ArrayList(ast.Piece) = .empty;
     var lit: std.ArrayList(u8) = .empty;
+    var open: Open = .{};
     // where the literal run being gathered starts
     var run: usize = 0;
     var i: usize = 0;
@@ -45,6 +52,21 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
             try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`#` tags are gone: write `[key value]` on a row under the line, or `\\#` for the mark", .{});
             return error.Invalid;
         }
+        const bracket = if (c == '[') brackets.close(text[i..]) else null;
+        if (c == '[' and bracket == null) {
+            try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`[` is not closed: a bracket among a line's words is `[key]these words[/key]` or `[key/]`, and `\\[` writes the mark itself", .{});
+        }
+        if (bracket) |n| {
+            const end = i + n + 1;
+            if (lit.items.len > 0) try pieces.append(arena, .{ .span = words.cut(run, i).span(file), .kind = .{ .literal = try lit.toOwnedSlice(arena) } });
+            if (try brackets.mark(arena, gpa, diags, file, words.cut(i, end))) |m| {
+                try pieces.append(arena, .{ .span = m.tag.span, .kind = .{ .mark = m } });
+                try open.take(gpa, diags, m);
+            }
+            i = end;
+            run = i;
+            continue;
+        }
         if (c != '{') {
             try lit.append(arena, c);
             i += 1;
@@ -62,8 +84,49 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
         run = i;
     }
     if (lit.items.len > 0) try pieces.append(arena, .{ .span = words.cut(run, text.len).span(file), .kind = .{ .literal = try lit.toOwnedSlice(arena) } });
+    try open.finish(gpa, diags);
     return pieces.toOwnedSlice(arena);
 }
+
+// The marks a run of words has opened and not ended.
+const Open = struct {
+    tags: [max_marks]ast.Tag = undefined,
+    len: usize = 0,
+    /// Those past the most, said once.
+    past: bool = false,
+
+    fn take(o: *Open, gpa: std.mem.Allocator, diags: *source.Diagnostics, m: ast.Mark) error{OutOfMemory}!void {
+        switch (m.form) {
+            .point => {},
+            .open => {
+                if (o.len == max_marks) {
+                    if (!o.past) try diags.add(gpa, m.tag.span, .err, "more than {d} marks are open at once here", .{max_marks});
+                    o.past = true;
+                    return;
+                }
+                o.tags[o.len] = m.tag;
+                o.len += 1;
+            },
+            .close => {
+                var i = o.len;
+                while (i > 0) {
+                    i -= 1;
+                    if (!std.mem.eql(u8, o.tags[i].key.text, m.tag.key.text)) continue;
+                    @memmove(o.tags[i .. o.len - 1], o.tags[i + 1 .. o.len]);
+                    o.len -= 1;
+                    return;
+                }
+                if (!o.past) try diags.add(gpa, m.tag.span, .err, "`[/{s}]` ends nothing: no `[{s}]` is open before it in these words", .{ m.tag.key.text, m.tag.key.text });
+            },
+        }
+    }
+
+    fn finish(o: *const Open, gpa: std.mem.Allocator, diags: *source.Diagnostics) error{OutOfMemory}!void {
+        for (o.tags[0..o.len]) |t| {
+            try diags.add(gpa, t.span, .err, "`[{s}]` is never ended in these words: `[/{s}]` ends it, and `[{s}/]` marks one place; a tag stands on a row of brackets alone, under what it describes", .{ t.key.text, t.key.text, t.key.text });
+        }
+    }
+};
 
 // What is between braces: a selection, alternatives, `cond: a | b`, or a value.
 fn braced(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, inner: source.Placed) Error!ast.Piece.Kind {
@@ -188,7 +251,8 @@ fn barAfter(text: []const u8, from: usize) ?usize {
 }
 
 // The bytes of a row's words that may be marks, in order: all but those a `\` writes as themselves, and those of a
-// quoted text in what braces hold before their `:`, an expression. In words a `"` is a character like any other.
+// quoted text in what braces hold before their `:`, an expression, and a bracket's. In words a `"` is a character
+// like any other.
 const Marks = struct {
     text: []const u8,
     i: usize = 0,
@@ -206,6 +270,11 @@ const Marks = struct {
             const n = width(m.text, at);
             m.i += n;
             if (n == 2) continue;
+            // a bracket among words holds its values as they are written
+            if (!m.expression and m.text[at] == '[') if (brackets.close(m.text[at..])) |end| {
+                m.i = at + end + 1;
+                continue;
+            };
             switch (m.text[at]) {
                 '{' => m.expression = true,
                 // braces stand only in words, so what a `}` goes back to is words
@@ -331,6 +400,48 @@ test "a quoted text in a condition holds any mark, and a quote among words is a 
     try expect.equal(@as(usize, 2), said[0].kind.choose.otherwise[0].kind.alternatives.options.len);
     try std.testing.expectEqualStrings(" D \"", said[1].kind.literal);
     try expect.equal(@as(usize, 0), diags.list.items.len);
+}
+
+test "words hold marks, each placed, and end what they open branch by branch" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const a = arena.allocator();
+    const t = try parse(a, gpa, &diags, 0, .{ .text = "The [wave 2]{met: [b]river[/b] | [note \"a | b}\"/]sea}[/wave].", .at = 0 });
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+    try expect.equal(@as(usize, 5), t.len);
+    try expect.equal(ast.Mark.Form.open, t[1].kind.mark.form);
+    try std.testing.expectEqualStrings("2", t[1].kind.mark.tag.values[0]);
+    try expect.equal(source.Span{ .file = 0, .start = 4, .end = 12 }, t[1].span);
+    const ch = t[2].kind.choose;
+    try expect.equal(@as(usize, 3), ch.then.len);
+    try std.testing.expectEqualStrings("a | b}", ch.otherwise[0].kind.mark.tag.values[0]);
+    try std.testing.expectEqualStrings("sea", ch.otherwise[1].kind.literal);
+    try expect.equal(ast.Mark.Form.close, t[3].kind.mark.form);
+    // marks of two keys may overlap, and a key opened twice is ended twice
+    _ = try parse(a, gpa, &diags, 0, .{ .text = "[a]x[b]y[/a]z[/b] [a][a]x[/a][/a]", .at = 0 });
+    try expect.equal(@as(usize, 0), diags.list.items.len);
+}
+
+test "a mark never ended, one that ends nothing and a bracket that is none are each said, with the rest" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    _ = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "[/a] [b]{met: [c]x | y[/b]} [met = true] [sic", .at = 0 });
+    const starts = [_]u32{ 0, 14, 22, 28, 41, 5 };
+    try expect.equal(starts.len, diags.list.items.len);
+    for (starts, diags.list.items) |at, d| try expect.equal(at, d.span.start);
+    try std.testing.expectEqualStrings("`[/a]` ends nothing: no `[a]` is open before it in these words", diags.list.items[0].message);
+    var deep: std.ArrayList(u8) = .empty;
+    for (0..max_marks + 2) |_| try deep.appendSlice(arena.allocator(), "[a]");
+    for (0..max_marks + 2) |_| try deep.appendSlice(arena.allocator(), "[/a]");
+    const before = diags.list.items.len;
+    _ = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = deep.items, .at = 0 });
+    try expect.equal(before + 1, diags.list.items.len);
 }
 
 test "a selection labels its branches by category" {

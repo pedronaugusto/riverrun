@@ -110,7 +110,7 @@ pub const Strings = struct {
     /// where nothing in it is escaped, else written in `arena`.
     pub fn words(s: *const Strings, arena: std.mem.Allocator, id: model.LineId) error{OutOfMemory}!?[]const u8 {
         const t = s.template(id) orelse return null;
-        if (std.mem.findAny(u8, t, "\\{") == null) return t;
+        if (std.mem.findAny(u8, t, "\\{[") == null) return t;
         var out: std.Io.Writer.Allocating = .init(arena);
         errdefer out.deinit();
         templates.render(t, Unfilled{}, &out.writer) catch return error.OutOfMemory;
@@ -141,6 +141,8 @@ const Unfilled = struct {
     pub fn category(_: Unfilled, _: u8) []const u8 {
         return "other";
     }
+
+    pub fn mark(_: Unfilled, _: templates.Mark, _: *std.Io.Writer) std.Io.Writer.Error!void {}
 };
 
 fn str(text: []const u8, s: format.Str) []const u8 {
@@ -151,7 +153,8 @@ pub const CheckError = error{ MissingLine, TooManySlots } || templates.Error;
 
 /// Whether `strings` serves `story`: every text's, every speaker's and every
 /// tag value's line present, and every template using its text's slots as
-/// the graph does (a speaker's and a tag value's using none). A template of
+/// the graph does (a speaker's and a tag value's using none, and holding no
+/// mark, since they are words alone). A template of
 /// at most `format.max_shared` bytes may be many texts'; the longer ones
 /// together, each time one is used, are no more than the table's bytes, so
 /// this takes time as the two files' size.
@@ -172,14 +175,25 @@ pub fn check(story: *const Story, strings: *const Strings) CheckError!void {
         const c = story.castMember(.fromRaw(@intCast(i))); // safe: validated below none16
         for ([_]?model.LineId{ c.display, c.relation }) |line| {
             const words = try used(strings, line orelse continue, &long);
-            try templates.validate(words, &.{});
+            try plain(words);
         }
     }
     for (0..story.len(.tag_values)) |i| {
         const line = story.tagValue(@intCast(i)).line orelse continue; // safe: below a u32 count
         const words = try used(strings, line, &long);
-        try templates.validate(words, &.{});
+        try plain(words);
     }
+}
+
+// A template of words alone: no slot, and no mark, which nothing would be told of.
+fn plain(words: []const u8) CheckError!void {
+    try templates.validate(words, &.{});
+    var i: usize = 0;
+    while (i < words.len) : (i += 1) switch (words[i]) {
+        '\\' => i += 1,
+        '[' => return error.BadMark,
+        else => {},
+    };
 }
 
 // The template of a line the story uses, taken from `long`, the bytes left for those past a short one's.

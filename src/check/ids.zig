@@ -100,6 +100,10 @@ fn words(h: *std.hash.Wyhash, text: ast.Text) void {
     for (text) |piece| switch (piece.kind) {
         .literal => |s| h.update(s),
         .value => h.update("{}"),
+        .mark => |m| {
+            h.update(@tagName(m.form));
+            h.update(m.tag.key.text);
+        },
         .choose => |ch| {
             words(h, ch.then);
             h.update("|");

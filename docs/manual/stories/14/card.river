@@ -54,6 +54,7 @@ ADA: That's {fare - 1 + told} more.                     // a sum
 OTTO: {seq: Wet. | Still wet. | Wetter.}                // each in turn, then the last
 OTTO: {cycle: Hm. | Ha. | Ho.}                          // each in turn, round again
 OTTO: Ferry{once: , at last}.                           // each in turn, then nothing
+OTTO: I said [loud]ferry[/loud].[pause 0.5/]            // a mark on some of the words, and one at a place
 OTTO: {shuffle: Rain. | Wind. | Mud.}                   // in an order drawn afresh each time round
 Ten \{ braces \}, a \[ bracket \], a \^ and a \#.       // the marks themselves, as words
 -> barks ->                                             // a call, which comes back

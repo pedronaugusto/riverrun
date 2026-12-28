@@ -585,7 +585,7 @@ fn settable(c: *Checker, scope: Scope, n: *const ast.Name) Error!?sym.FactId {
 /// condition are checked as both, and every option of alternatives.
 pub fn text(c: *Checker, scope: Scope, t: ast.Text) Error!void {
     for (t) |*piece| switch (piece.kind) {
-        .literal => {},
+        .literal, .mark => {},
         .value => |*e| {
             if (e.kind != .name and e.kind != .call and !isSum(e)) return c.err(e.span, "`{{…}}` says a fact, a constant, a query's answer or a sum of ints", .{});
             const typ = try infer(c, scope, e, null) orelse continue;

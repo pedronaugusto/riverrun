@@ -283,7 +283,7 @@ test "words that do not fit their line are refused at the words, whatever the bu
         .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "{1}", .say = "these words use a place the line has not: it has `{0:…|…}` (cycle)" },
         .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "{0}", .say = "these words use a place as the line does not: it has `{0:…|…}` (cycle)" },
         .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "{0:a|b|c}", .say = "these words use a place as the line does not: it has `{0:…|…}` (cycle)" },
-        .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "{0:a|b", .say = "a mark is out of place in these words: a place is `{0}`, its branches `{0:…|…}`, and `\\{`, `\\}`, `\\|` and `\\\\` are the marks themselves" },
+        .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "{0:a|b", .say = "a mark is out of place in these words: a place is `{0}`, its branches `{0:…|…}`, and `\\{`, `\\}`, `\\|`, `\\[` and `\\\\` are the marks themselves" },
         .{ .id = "k1", .source = "You have {0?one:a coin|other:{1} coins}.", .words = "{0?one:une}", .say = "the branches a number or a gender chooses are labelled, each once and `other` among them: a number's zero, one, two, few, many, other; a gender's masculine, feminine, neuter, other" },
         .{ .id = "k3", .source = "Gulls {0:cry|wheel}.", .words = "Les mouettes {0:crient|tournoient}.", .say = "these words are 24 columns wide, past the game's 22" },
     };
@@ -299,6 +299,31 @@ test "words that do not fit their line are refused at the words, whatever the bu
         try std.testing.expectEqualStrings(c.say, d.message);
         try expect.equal(@as(usize, 1), h.diags.errors());
         try expect.equal(@as(u32, 1), d.span.file);
+    }
+}
+
+test "a translation is held to its line's marks: one it has not is refused, one left out is told" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { words: []const u8, severity: ?syntax.source.Severity, say: []const u8 = "" }{
+        .{ .words = "La [wave 2]mer[/wave] a bougé.[pause/]", .severity = null },
+        .{ .words = "[wave 2]La mer[/wave], [wave 2]oui[/wave].[pause/]", .severity = null },
+        .{ .words = "La [wave 2]mer[/wave] a bougé.", .severity = .warning, .say = "the line is marked `[pause/]`, and these words are not" },
+        .{ .words = "La [wave 3]mer[/wave] a bougé.[pause/]", .severity = .err, .say = "`[wave 3]` marks these words, and the line has no such mark: it has [wave 2], [pause/]" },
+        .{ .words = "La [wave 2]mer a bougé.[pause/]", .severity = .err, .say = "a mark in these words is not closed, never ended where it opens, or ends none: `[key]these words[/key]`, `[key/]` at one place, at most 16 open at once, and `\\[` is the mark itself" },
+    };
+    for (cases) |c| {
+        var h: Held = undefined;
+        try h.init(gpa, "== a\nThe [wave 2]sea[/wave] moved.[pause/] ^k1\n-> end\n");
+        defer h.deinit();
+        const text = try h.arena.allocator().print("msgid \"\"\nmsgstr \"Language: fr\\n\"\n\nmsgctxt \"k1\"\nmsgid \"The [wave 2]sea[/wave] moved.[pause/]\"\nmsgstr \"{s}\"\n", .{c.words});
+        const bytes = try h.table(text, .{});
+        defer if (bytes) |b| gpa.free(b);
+        try expect.equal(c.severity != .err, bytes != null);
+        try expect.equal(@as(usize, @intFromBool(c.severity != null)), h.diags.list.items.len);
+        if (c.severity) |s| {
+            try expect.equal(s, h.diags.list.items[0].severity);
+            try std.testing.expectEqualStrings(c.say, h.diags.list.items[0].message);
+        }
     }
 }
 

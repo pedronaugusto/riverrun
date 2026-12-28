@@ -674,6 +674,30 @@ test "a tag is one the host knows, where it may stand, with values of its type" 
     try expect.equal(@as(usize, 4), o.diags.list.items.len);
 }
 
+test "a mark among words is one the host knows there, on some words" {
+    const schema: check.Schema = .{ .keys = &.{
+        .{ .name = "wave", .on = .{ .words = true }, .value = .number, .count = .any },
+        .{ .name = "at", .on = .{ .line = true }, .value = .number },
+    } };
+    var o = try checkOne(
+        \\facts:
+        \\  met: bool
+        \\== hide
+        \\The [wave 2]river[/wave] and the [wave]sea[/wave].
+        \\The [wvae]river[/wvae].
+        \\{ met: The [wave soon]river[/wave] | [at 3]Then[/at] }.
+        \\[wave][/wave]
+        \\* Go [wave/]on.
+        \\-> end
+    , .{ .schema = &schema });
+    defer o.deinit();
+    try o.has(.err, 5, 6, "`wvae` is not a tag the game knows");
+    try o.has(.err, 6, 18, "`wave` takes a number: `soon` is not one");
+    try o.has(.err, 6, 39, "`at` is not a tag of a line's words");
+    try o.has(.err, 7, 1, "these marks are on no words, and what has no words is never said: what the game is told on its own is a tag under a line, or an effect");
+    try expect.equal(@as(usize, 4), o.diags.list.items.len);
+}
+
 test "a key stands once where it is, all its values in its one bracket" {
     const schema: check.Schema = .{ .keys = &.{
         .{ .name = "card", .on = .{ .section = true } },
