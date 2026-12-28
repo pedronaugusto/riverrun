@@ -79,6 +79,7 @@ pub fn of(c: *const Checker, e: *const ast.Expr) ?Interval {
             .least = bounds.min,
             .most = bounds.max,
         } else .int,
+        .how_many => |id| .{ .least = 0, .most = c.enums.items[id.raw()].values.len },
         else => .int,
     };
 }

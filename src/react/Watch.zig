@@ -824,7 +824,7 @@ fn constantAt(w: *const Watch, c: *const Cond, at: u32) ?facts.Value {
 // Where each value on the stack began, after term `t` at `k`: what a query's arguments are found by.
 fn stackAfter(s: *const story_.Story, t: Term, starts: *[story_.max_stack]u32, n: usize, k: u32) usize {
     switch (t.op) {
-        .not, .keyed => return n,
+        .not, .keyed, .how_many => return n,
         .eq, .ne, .lt, .le, .gt, .ge, .has, .hasnt, .@"and", .@"or", .add, .sub => return n - 1,
         .query => {
             const params = s.externFn(.fromRaw(@intCast(t.arg))).params.len; // safe: validated to an extern id

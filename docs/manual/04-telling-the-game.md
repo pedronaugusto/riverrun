@@ -107,7 +107,8 @@ facts:
   trust: int from -3 to 3   // what Otto makes of you
 ```
 
-and asked about with `has` and `hasnt`: `{ carrying has lantern }`, `{ carrying hasnt needles }`.
+and asked about with `has` and `hasnt`: `{ carrying has lantern }`, `{ carrying hasnt needles }`. `how_many(carrying)`
+is how many it holds, a number like any other: `{ how_many(carrying) >= 2 }`.
 
 In brackets, `=` sets; in braces, `=` asks whether two things are equal. The marks around it say which.
 

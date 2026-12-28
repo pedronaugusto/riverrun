@@ -167,6 +167,7 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
 
 fn calls(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) Error!?sym.Type {
     if (std.mem.eql(u8, call.name.text, "seen")) return seen(c, scope, e, call);
+    if (std.mem.eql(u8, call.name.text, "how_many")) return howMany(c, scope, e, call);
     if (std.mem.eql(u8, call.name.text, "since_changed")) return sinceChanged(c, scope, e, call);
     if (std.mem.eql(u8, call.name.text, "happened")) return happened(c, scope, e, call);
     if (lookup(c, scope, call.name.text)) |named| if (named == .fact) return keyedRead(c, scope, e, call, named.fact);
@@ -239,6 +240,20 @@ fn sinceChanged(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.
         return null;
     }
     return record(c, e, .int, .{ .since_changed = .{ .fact = fact, .clock = clock } });
+}
+
+// `how_many(set)`: the values a set holds, counted.
+fn howMany(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) Error!?sym.Type {
+    if (call.args.len != 1) {
+        try c.err(e.span, "`how_many` takes one set: `how_many(carried)`", .{});
+        return null;
+    }
+    const a = try infer(c, scope, &call.args[0], null) orelse return null;
+    if (a != .set_of) {
+        try c.err(call.args[0].span, "`how_many` counts a set; this is {s}", .{try c.describe(a)});
+        return null;
+    }
+    return record(c, e, .int, .{ .how_many = a.set_of });
 }
 
 // `happened(moment)`: whether a moment holds something this step, its value aside.

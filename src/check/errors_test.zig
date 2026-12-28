@@ -674,6 +674,26 @@ test "a tag is one the host knows, where it may stand, with values of its type" 
     try expect.equal(@as(usize, 4), o.diags.list.items.len);
 }
 
+test "how_many takes one set, and counts no more than it lists" {
+    var o = try checkOne(
+        \\facts:
+        \\  clues: set of glove, letter
+        \\  trust: int
+        \\extern:
+        \\  how_many(int) -> int
+        \\== a
+        \\{ how_many(trust) > 1 } One.
+        \\{ how_many() > 1 } Two.
+        \\* { how_many(clues) > 2 } Three.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 5, 3, "`how_many` is riverrun's own. Name the query something else");
+    try o.has(.err, 7, 12, "`how_many` counts a set; this is a number");
+    try o.has(.err, 8, 3, "`how_many` takes one set: `how_many(carried)`");
+    try o.has(.warning, 9, 5, "this choice can never be offered: its condition can never hold");
+}
+
 test "a mark among words is one the host knows there, on some words" {
     const schema: check.Schema = .{ .keys = &.{
         .{ .name = "wave", .on = .{ .words = true }, .value = .number, .count = .any },

@@ -8,8 +8,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - A bracket among a line's or a choice's words is a mark, where it was words: `He said [sic] so.` reports a mark never
   ended, and `\[sic\]` writes the brackets a player reads. A tag's value that ends in `/` is quoted.
-- The compiled format is version 4: a template holds marks, and `[` and `]` that are words are escaped in it. A story
-  of an earlier version is refused as `UnsupportedVersion` and compiled again.
+- `how_many` is riverrun's, so no query takes the name; `story.Term.Op` and `check.symbols.Ref` have a member
+  `how_many`, which a `switch` that lists them all names.
+- The compiled format is version 4: a template holds marks, `[` and `]` that are words are escaped in it, and a term
+  counts a set. A story of an earlier version is refused as `UnsupportedVersion` and compiled again.
 - `syntax.ast.Piece.Kind` has `mark`, and `check.Checker.Schema.Place` has `words`: a `switch` that lists them all
   names it.
 - `story.template.Error` has `BadMark`, which `story.template.validate` and `story.checkStrings` give; what
@@ -22,6 +24,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
   tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
   an error at its place. A translation is held to the line's marks.
+- `how_many(carrying)`: how many values a set holds, an int in a condition, a sum or words.
 - Translations, as gettext PO files. `riverrun translate --to po/fr.po --locale fr FILE…` writes a language's file, an
   entry a line by its id with who speaks and what each place holds, and brings it up to date after an edit: a reworded
   line keeps its words, marked `fuzzy` beside the line they were made for, and one gone from the story is kept to come

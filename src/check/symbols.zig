@@ -277,6 +277,8 @@ pub const Ref = union(enum) {
     thing: Thing,
     /// `since_changed(fact, clock)`: how far the clock has moved since the fact last changed.
     since_changed: SinceChanged,
+    /// `how_many(set)`: the values a set of this enumeration holds, counted.
+    how_many: EnumId,
     /// `happened(moment)`: whether a moment happened this step.
     happened: FactId,
     /// `opinion(margaret)`: a fact kept per thing, read for one key.

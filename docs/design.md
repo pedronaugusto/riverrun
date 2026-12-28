@@ -276,7 +276,8 @@ Built: all of it.
   of them, `{first} {last} came in.`, each spaced as it is written. A sum there is a condition, as written.
 - **Expressions:** `=` and `!=` between two values of one type (not sets), `<`, `<=`, `>`, `>=` on ints, `+` and `-`
   between them (below), `has` and `hasnt` on sets, `and`, `or`, `not`, queries, `seen(name)`, the visits of a section,
-  part or label (an int; true when above zero), and in rules `since_changed(fact, clock)`. No multiplication, division
+  part or label (an int; true when above zero), `how_many(set)`, the values a set holds, `{ how_many(clues) >= 3 }`,
+  and in rules `since_changed(fact, clock)`. No multiplication, division
   or loops: the host computes, through its queries.
 
 ### Counting: `+` and `-`
@@ -286,7 +287,7 @@ A story counts and compares its own state with integer addition and subtraction:
 the writer wants named is a constant or a fact, so `promised_on + tolerance` rather than `promised_on + 3`.
 
 - **Between ints:** int facts (a bounded one, a clock, one kept per thing read for a key), int constants, numbers,
-  the answers of queries that return an int, `seen(name)`, `since_changed(…)` and a package's int builtins. Anything
+  the answers of queries that return an int, `seen(name)`, `how_many(set)`, `since_changed(…)` and a package's int builtins. Anything
   else beside `+` or `-` is an error naming what it is.
 - **Where an int stands:** either side of a comparison in a condition, `{ … }`; the right of an effect, `[fact = …]`,
   `[int += …]`, `[int -= …]`; a value a line says, `{owed - paid}`, or chooses its words by, `{owed - paid as one: …

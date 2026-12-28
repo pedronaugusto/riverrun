@@ -389,7 +389,7 @@ pub fn exprText(story: *const Story, arena: Allocator, r: Range) !?[]const u8 {
                 const x = story.externFn(.fromRaw(@intCast(t.arg))); // safe: validated below none16
                 try out.writer.print("{s}/{d}", .{ x.name, x.params.len });
             },
-            .true, .false, .eq, .ne, .has, .hasnt, .@"and", .@"or", .not, .lt, .le, .gt, .ge, .add, .sub => try out.writer.writeAll(@tagName(t.op)),
+            .true, .false, .eq, .ne, .has, .hasnt, .@"and", .@"or", .not, .lt, .le, .gt, .ge, .add, .sub, .how_many => try out.writer.writeAll(@tagName(t.op)),
         }
     }
     return out.written();

@@ -818,6 +818,35 @@ test "translation: a title in the string table, a plural that falls back to othe
     try t.end();
 }
 
+test "how_many counts what a set holds: in a condition, in words, in a sum, and for a thing" {
+    const t = try Told.init(gpa, &.{
+        \\facts:
+        \\  clues: set of glove, letter, key
+        \\  found: int
+        \\== a
+        \\[found = how_many(clues) + 1]
+        \\{ how_many(clues) >= 2 } Enough.
+        \\{how_many(clues) as one: One clue | other: {how_many(clues)} clues}.
+        \\-> end
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.effects();
+    try expect.equal(@as(i64, 1), t.memory.get(t.fact("found")).int);
+    try t.line("0 clues.");
+    try t.end();
+    var held: facts.Set = .empty;
+    held.set(0);
+    held.set(2);
+    try t.memory.set(t.fact("clues"), .{ .set_of = held });
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.effects();
+    try expect.equal(@as(i64, 3), t.memory.get(t.fact("found")).int);
+    try t.line("Enough.");
+    try t.line("2 clues.");
+    try t.end();
+}
+
 test "marks are given by where they fall in the finished words, whatever the values and branches wrote" {
     const t = try Told.init(gpa, &.{
         \\facts:

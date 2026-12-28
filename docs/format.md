@@ -61,7 +61,7 @@ Directory entries are in the fixed order of the tables below.
   at `offset + i × stride`, ignoring bytes past the fields it knows.
 - A minor version never changes the meaning of an existing field, table or term, and adds no term: a reader
   cannot step over a term it does not know, so a new one is a new major version. Major 3 added `add` and `sub`
-  (25, 26), and major 4 marks in a template; a story of an earlier major is refused by name,
+  (25, 26), and major 4 marks in a template and `how_many` (27); a story of an earlier major is refused by name,
   never read without them, and is compiled again.
 
 ## The graph: `RIVERRUN`
@@ -188,6 +188,7 @@ its argument in the high 24 bits.
 | 23 this | the thing the evaluation is for, `no thing` where none is | index into kinds | → ref of that kind |
 | 24 role | a section's role: the value the evaluation was given for it, else the fact's own, for `this` where it is kept per thing | fact id | → its kind |
 | 25 add, 26 sub | ints added, or the second taken from the first | 0 | int int → int |
+| 27 how_many | the items a set holds, counted | 0 | set → int |
 
 `eq` and `ne` compare refs of one kind by handle; a ref that holds no thing equals
 nothing, as a `one of` that holds no value does.

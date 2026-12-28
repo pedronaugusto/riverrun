@@ -134,13 +134,17 @@ fn calls(c: *Compiler, out: *Terms, e: *const ast.Expr, call: *const ast.Call) E
             try out.append(c.arena, .of(.query, c.externs[id.raw()].raw()));
         },
         .builtin => |b| try out.append(c.arena, .of(.builtin, try builtin(c, b))),
+        .how_many => {
+            try val(c, out, &call.args[0]);
+            try out.append(c.arena, .of(.how_many, 0));
+        },
         .happened => |m| try out.append(c.arena, .of(.happened, c.fact(m).raw())),
         .keyed => |f| {
             try val(c, out, &call.args[0]);
             try out.append(c.arena, .of(.keyed, c.fact(f).raw()));
         },
         .since_changed => |w| try out.append(c.arena, .of(.since_changed, try c.b.sinceChanged(c.fact(w.fact), c.fact(w.clock)))),
-        else => unreachable, // unreachable: a call in an expression is `seen`, `since_changed`, `happened`, a fact kept per thing, a query or a builtin
+        else => unreachable, // unreachable: a call in an expression is `seen`, `how_many`, `since_changed`, `happened`, a fact kept per thing, a query or a builtin
     }
 }
 

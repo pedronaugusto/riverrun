@@ -352,6 +352,6 @@ atom        = place [ "(" [ expr { "," expr } ] ")" ] | int | quoted | "true" | 
 A speaker is capitals, digits, `_` and spaces, a cast entry's id or an extra in capitals; a name is letters, digits
 and `_`, and a name another module declares is written after its module's, `fair.gate`; an id is letters, digits,
 `_` and `-`. In a condition, `seen(name)` is how many times a section, a part or
-a label has been passed, and in rules and quests, `since_changed(fact, clock)` and `happened(moment)` are there
+a label has been passed, `how_many(set)` how many values a set holds, and in rules and quests, `since_changed(fact, clock)` and `happened(moment)` are there
 too. Braces nest at most 8 deep in a line's words, and a chain of `and`, `or`, `+` or `-` holds at most 32 links.
 Parentheses, calls and `not`s nest at most 32 deep.

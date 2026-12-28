@@ -23,7 +23,7 @@ fn hasTag(tags: []const ast.Tag, key: []const u8) bool {
 }
 
 /// The functions riverrun itself answers in a condition: no query may take their names.
-pub const riverrun_builtins = [_][]const u8{ "seen", "since_changed", "happened" };
+pub const riverrun_builtins = [_][]const u8{ "seen", "how_many", "since_changed", "happened" };
 
 pub fn run(c: *Checker) Error!void {
     for (c.files, 0..) |*file, i| {

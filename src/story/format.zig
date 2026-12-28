@@ -461,6 +461,8 @@ pub const Term = packed struct(u32) {
         add = 25,
         /// Ints subtracted, the second from the first: a named error past what an i64 holds.
         sub = 26,
+        /// How many items the set off the stack holds.
+        how_many = 27,
     };
 
     pub fn of(op: Op, arg: u24) Term {

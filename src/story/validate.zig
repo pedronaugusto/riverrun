@@ -563,6 +563,10 @@ fn expr(g: *const Graph, r: Range, want: Want, long: *u32) Error!void {
                 stack[n] = .{ .kind = @backingInt(facts.Kind.ref), .enumeration = g.get(.things, arg).kind };
                 n += 1;
             },
+            .how_many => {
+                if (n < 1 or stack[n - 1].kind != @backingInt(facts.Kind.set_of)) return error.BadExpression;
+                stack[n - 1] = .int;
+            },
             .not => {
                 if (n < 1 or !stack[n - 1].eql(.boolean)) return error.BadExpression;
             },
