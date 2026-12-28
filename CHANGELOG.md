@@ -4,6 +4,25 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Added
+
+- Translations, as gettext PO files. `riverrun translate --to po/fr.po --locale fr FILE…` writes a language's file, an
+  entry a line by its id with who speaks and what each place holds, and brings it up to date after an edit: a reworded
+  line keeps its words, marked `fuzzy` beside the line they were made for, and one gone from the story is kept to come
+  back with it. `riverrun check --translation PATH` holds a file to the story, each problem at its place, and
+  `riverrun play --translation PATH` tells the story in it.
+- `addStory` takes `StoryOptions.translations`: each file is held to the story by the build, and the story's module has
+  `translations`, each its name and its string table, which a session takes as its words. `addCheck` takes
+  `translations` too, and `riverrun compile` `--translation` with `--translated`.
+- `riverrun-compiler`'s `translate`: `untranslated`, `update` and `table`, and `translate.po`, the reader and writer of
+  the files; `Manuscript.translation`, `Manuscript.table` and `Manuscript.update`.
+- `compile.Compiler.Where.lines`: where each line of the string table is written.
+
+### Fixed
+
+- A line, a choice or an effect with tags under it is placed at its own row by `compile.Compiler.Where`, where it was
+  placed at its last tag, which a run-time error then showed.
+
 ## [0.2.3] - 2026-12-27
 
 ### Fixed

@@ -20,6 +20,7 @@ const joined = river.join(vocabulary);
 
 const Check = struct {
     release: bool = false,
+    translation: []const []const u8 = &.{},
     files: []const []const u8,
 
     pub const spec: ensign.Spec(@This()) = .{
@@ -30,12 +31,14 @@ const Check = struct {
             "(line:column, counting from 1), error or warning, and what is wrong. Nothing printed means nothing is " ++
             "wrong. The exit status is 0 when there is no error (warnings allowed), 1 when there is.",
         .options = .{
-            .release = .{ .help = "Check as a release build does: every line and choice needs its id (riverrun tag writes them)" },
+            .release = .{ .help = "Check as a release build does: every line and choice needs its id (riverrun tag writes them), and its words in each translation" },
+            .translation = .{ .value_name = "PATH", .hint = .file, .help = "A language's file, held to the story: a line it lacks, words made for an older line, a value the line has not; give it again for each" },
             .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them: names one file uses from another are found across them" },
         },
         .examples = &.{
             .{ .command = "riverrun check story/*.river", .help = "Check every file of the story." },
             .{ .command = "riverrun check --release story/*.river", .help = "Check that the story is ready for a release, ids and all." },
+            .{ .command = "riverrun check --translation po/fr.po story/*.river", .help = "Check what the French still lacks." },
         },
     };
 };
@@ -62,10 +65,37 @@ const Tag = struct {
     };
 };
 
+const Translate = struct {
+    to: []const u8,
+    locale: ?[]const u8 = null,
+    files: []const []const u8,
+
+    pub const spec: ensign.Spec(@This()) = .{
+        .about = "Write a language's file for a translator, or bring it up to date with the story",
+        .description = "The file is gettext's PO, which translators' tools open: an entry a line, with who speaks, how, " ++
+            "and what each of its numbered places holds. Run again after the story is edited, it keeps every " ++
+            "translation: a new line comes with no words, a reworded one keeps its words marked `fuzzy` beside the line " ++
+            "they were made for, and one gone from the story is kept at the end, to come back with it. The " ++
+            "translator's own notes stay. Prints how much is translated. A line is known by its id, so a story with a " ++
+            "line that has none is refused (riverrun tag writes them), and nothing is written.",
+        .options = .{
+            .to = .{ .value_name = "PATH", .hint = .file, .help = "The language's file, made if there is none" },
+            .locale = .{ .value_name = "TAG", .help = "The language a new file is for, `fr` or `pt-BR`" },
+            .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them" },
+        },
+        .examples = &.{
+            .{ .command = "riverrun translate --to po/fr.po --locale fr story/*.river", .help = "Begin a French translation." },
+            .{ .command = "riverrun translate --to po/fr.po story/*.river", .help = "Bring it up to date with the story." },
+        },
+    };
+};
+
 const Compile = struct {
     graph: []const u8,
     words: []const u8,
     release: bool = false,
+    translation: []const []const u8 = &.{},
+    translated: []const []const u8 = &.{},
     files: []const []const u8,
 
     pub const spec: ensign.Spec(@This()) = .{
@@ -76,7 +106,9 @@ const Compile = struct {
         .options = .{
             .graph = .{ .value_name = "PATH", .hint = .file, .help = "Where the compiled graph is written" },
             .words = .{ .value_name = "PATH", .hint = .file, .help = "Where the string table is written" },
-            .release = .{ .help = "Compile a release: every line and choice needs its id" },
+            .release = .{ .help = "Compile a release: every line and choice needs its id, and its words in each translation" },
+            .translation = .{ .value_name = "PATH", .hint = .file, .help = "A language's file, held to the story and compiled to a string table; give it again for each" },
+            .translated = .{ .value_name = "PATH", .hint = .file, .help = "Where a translation's string table is written: one for each --translation, in their order" },
             .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files" },
         },
     };
@@ -89,6 +121,7 @@ const Play = struct {
     call: []const []const u8 = &.{},
     script: ?[]const u8 = null,
     input: []const []const u8 = &.{},
+    translation: ?[]const u8 = null,
     files: []const []const u8,
 
     pub const spec: ensign.Spec(@This()) = .{
@@ -117,6 +150,7 @@ const Play = struct {
             .call = .{ .value_name = "COMMAND", .help = "A call the game made into a package before the story starts, as its command takes it (`start bounty target=wolf`); give it again for each" },
             .script = .{ .value_name = "PATH", .hint = .file, .help = "Inputs from this file, one to a row as you would type them; `//` begins a comment" },
             .input = .{ .short = 'i', .value_name = "INPUT", .help = "An input, as you would type it; give it again for each, after the script's" },
+            .translation = .{ .value_name = "PATH", .hint = .file, .help = "Tell the story in this language's words; what it has none for is told in the story's own" },
             .files = .{ .positional = true, .hint = .file, .value_name = "FILE", .help = "The story's .river files, all of them" },
         },
         .examples = &.{
@@ -134,18 +168,20 @@ const Cli = struct {
         check: Check,
         tag: Tag,
         play: Play,
+        translate: Translate,
         compile: Compile,
     },
 
     pub const spec: ensign.Spec(@This()) = .{
         .name = "riverrun",
-        .about = "Check, tag, play and compile river stories with the game's vocabulary",
+        .about = "Check, tag, play, translate and compile river stories with the game's vocabulary",
         .description = "This riverrun was built by the game's build, with the game's vocabulary and its packages in " ++
             "it, so it checks a story exactly as that build does.",
         .commands = .{
             .check = .{ .help = "Check a story as the game's build checks it" },
             .tag = .{ .help = "Give every line and choice its id" },
             .play = .{ .help = "Play a story as the game would, in the terminal or from a script" },
+            .translate = .{ .help = "Write a language's file, or bring it up to date with the story" },
             .compile = .{ .help = "Compile a story, as the game's build does" },
         },
         .examples = &.{
@@ -167,6 +203,7 @@ pub fn main(init: std.process.Init) !u8 {
         .check => |c| try check(init, &out.interface, c),
         .tag => |t| try tag(init, &out.interface, t),
         .play => |p| try play(init, &out.interface, &err.interface, p),
+        .translate => |t| try translate(init, &out.interface, &err.interface, t),
         .compile => |c| try compile(init, &err.interface, c),
     };
     try out.interface.flush();
@@ -178,8 +215,99 @@ fn check(init: std.process.Init, w: *std.Io.Writer, c: Check) !u8 {
     var m = try read(init, w, c.files) orelse return 1;
     defer m.deinit();
     var compiled = try build(w, &m, c.release) orelse return 1;
-    compiled.deinit(init.gpa);
+    defer compiled.deinit(init.gpa);
+    const tables = try translations(init, w, &m, &compiled, c.release, c.translation) orelse return 1;
+    for (tables) |t| init.gpa.free(t);
     return @intFromBool(m.errors() > 0);
+}
+
+// The string table of each language's file, held to the story, printing every diagnostic; null when one is refused.
+fn translations(init: std.process.Init, w: *std.Io.Writer, m: *tools.Manuscript, compiled: *const river.compile.Compiled, release: bool, paths: []const []const u8) !?[]const []u8 {
+    if (paths.len == 0) return &.{};
+    if (m.errors() > 0) return null;
+    // the story's own diagnostics are printed: what follows is each file's
+    m.diags.deinit(m.gpa);
+    m.diags = .{};
+    const out = try init.arena.allocator().alloc([]u8, paths.len);
+    var len: usize = 0;
+    var refused = false;
+    defer if (refused) for (out[0..len]) |t| init.gpa.free(t);
+    errdefer for (out[0..len]) |t| init.gpa.free(t);
+    for (paths) |path| {
+        const text = try readPage(init, w, path) orelse {
+            refused = true;
+            continue;
+        };
+        const file = try m.translation(.{ .path = path, .text = text });
+        const table = try m.table(compiled, &file, .{ .mode = if (release) .release else joined.options.mode, .width = joined.options.width });
+        try report.all(w, m.files, &m.diags);
+        m.diags.deinit(m.gpa);
+        m.diags = .{};
+        out[len] = table orelse {
+            refused = true;
+            continue;
+        };
+        len += 1;
+    }
+    return if (refused) null else out;
+}
+
+fn translate(init: std.process.Init, w: *std.Io.Writer, err: *std.Io.Writer, t: Translate) !u8 {
+    var m = try read(init, err, t.files) orelse return 1;
+    defer m.deinit();
+    var compiled = try build(err, &m, true) orelse return 1;
+    defer compiled.deinit(init.gpa);
+    if (m.errors() > 0) return 1;
+    const a = m.arena.allocator();
+    const cwd = std.Io.Dir.cwd();
+    const had: ?[]const u8 = aegis.own.readFile(init.io, cwd, t.to, init.arena.allocator(), .fromRaw(syntax.max_file + 1)) catch |e| switch (e) {
+        error.FileNotFound => null,
+        else => {
+            try unreadable(err, t.to, e);
+            return 1;
+        },
+    };
+    m.diags.deinit(m.gpa);
+    m.diags = .{};
+    const old: ?river.translate.File = if (had) |text| try m.translation(.{ .path = t.to, .text = text }) else null;
+    try report.all(err, m.files, &m.diags);
+    if (m.errors() > 0) {
+        try err.print("{s}: error: nothing was written: a file that cannot be read whole would lose what was not read\n", .{report.program});
+        return 1;
+    }
+    const head: river.translate.po.Head = if (old) |o| o.head else .{};
+    const language = if (head.language.len > 0) head.language else t.locale orelse {
+        try report.whole(err, t.to, .err, "say what language this file is for, with --locale", .{});
+        return 1;
+    };
+    if (t.locale) |l| if (!sameLanguage(l, language)) {
+        try report.whole(err, t.to, .err, "this file is for `{s}`, and --locale says `{s}`", .{ language, l });
+        return 1;
+    };
+    const entries = try m.update(&compiled, if (old) |*o| o else null);
+    var text: std.Io.Writer.Allocating = .init(init.gpa);
+    defer text.deinit();
+    try river.translate.po.write(&text.writer, if (head.language.len > 0) head else try .init(a, language), entries);
+    if (had == null or !std.mem.eql(u8, had.?, text.written())) replaceFile(init.io, cwd, t.to, text.written()) catch |e| {
+        try report.whole(err, t.to, .err, "cannot be written ({t})", .{e});
+        return 1;
+    };
+    const count: river.translate.Count = .of(entries);
+    try w.print("{s}: {d} of {d} lines translated", .{ t.to, count.translated, count.lines });
+    if (count.older > 0) try w.print(", {d} of them for an older line", .{count.older});
+    try w.writeByte('\n');
+    return 0;
+}
+
+// Whether two tags are of one language: gettext joins a tag's parts with `_`, and case says nothing.
+fn sameLanguage(a: []const u8, b: []const u8) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| {
+        const p = if (x == '_') '-' else std.ascii.toLower(x);
+        const q = if (y == '_') '-' else std.ascii.toLower(y);
+        if (p != q) return false;
+    }
+    return true;
 }
 
 fn compile(init: std.process.Init, w: *std.Io.Writer, c: Compile) !u8 {
@@ -187,9 +315,16 @@ fn compile(init: std.process.Init, w: *std.Io.Writer, c: Compile) !u8 {
     defer m.deinit();
     var compiled = try build(w, &m, c.release) orelse return 1;
     defer compiled.deinit(init.gpa);
+    if (c.translation.len != c.translated.len) {
+        try w.print("{s}: error: {d} translations are given and {d} places to write them: a --translated for each --translation\n", .{ report.program, c.translation.len, c.translated.len });
+        return 2;
+    }
+    const tables = try translations(init, w, &m, &compiled, c.release, c.translation) orelse return 1;
+    defer for (tables) |t| init.gpa.free(t);
     const cwd = std.Io.Dir.cwd();
     try replaceFile(init.io, cwd, c.graph, compiled.graph);
     try replaceFile(init.io, cwd, c.words, compiled.words);
+    for (c.translated, tables) |path, t| try replaceFile(init.io, cwd, path, t);
     return 0;
 }
 
@@ -233,8 +368,10 @@ fn play(init: std.process.Init, out: *std.Io.Writer, err: *std.Io.Writer, p: Pla
     var compiled = try build(err, &m, false) orelse return 1;
     defer compiled.deinit(init.gpa);
     if (m.errors() > 0) return 1;
+    const tables = try translations(init, err, &m, &compiled, false, if (p.translation) |*t| t[0..1] else &.{}) orelse return 1;
+    defer for (tables) |t| init.gpa.free(t);
     var loaded: tools.walk.Loaded = undefined;
-    loaded.init(init.gpa, compiled.graph, compiled.words) catch |e| {
+    loaded.init(init.gpa, compiled.graph, if (tables.len > 0) tables[0] else compiled.words) catch |e| {
         try err.print("{s}: error: the story checks, and the runtime could not load what the compiler wrote ({t}): this is riverrun's fault, not the story's; please report it\n", .{ report.program, e });
         return 1;
     };
@@ -415,18 +552,10 @@ fn read(init: std.process.Init, w: *std.Io.Writer, paths: []const []const u8) !?
     const pages = try a.alloc(tools.Manuscript.Page, paths.len);
     var unread = false;
     for (paths, pages) |path, *p| {
-        const text = aegis.own.readFile(init.io, std.Io.Dir.cwd(), path, a, .fromRaw(syntax.max_file + 1)) catch |e| {
-            switch (e) {
-                error.FileNotFound => try report.whole(w, path, .err, "there is no such file", .{}),
-                error.IsDir => try report.whole(w, path, .err, "this is a directory: give the .river files in it", .{}),
-                error.AccessDenied, error.PermissionDenied => try report.whole(w, path, .err, "this file may not be read", .{}),
-                error.StreamTooLong => try report.whole(w, path, .err, "this file is longer than a story file may be ({d} bytes)", .{syntax.max_file}),
-                else => try report.whole(w, path, .err, "this file cannot be read ({t})", .{e}),
-            }
+        p.* = .{ .path = path, .text = try readPage(init, w, path) orelse {
             unread = true;
             continue;
-        };
-        p.* = .{ .path = path, .text = text };
+        } };
     }
     if (unread) return null;
     return tools.Manuscript.read(init.gpa, pages) catch |e| switch (e) {
@@ -436,4 +565,22 @@ fn read(init: std.process.Init, w: *std.Io.Writer, paths: []const []const u8) !?
         },
         else => |other| return other,
     };
+}
+
+// A file's text; null when it cannot be read, which is reported.
+fn readPage(init: std.process.Init, w: *std.Io.Writer, path: []const u8) !?[]const u8 {
+    return aegis.own.readFile(init.io, std.Io.Dir.cwd(), path, init.arena.allocator(), .fromRaw(syntax.max_file + 1)) catch |e| {
+        try unreadable(w, path, e);
+        return null;
+    };
+}
+
+fn unreadable(w: *std.Io.Writer, path: []const u8, e: anyerror) !void {
+    switch (e) {
+        error.FileNotFound => try report.whole(w, path, .err, "there is no such file", .{}),
+        error.IsDir => try report.whole(w, path, .err, "this is a directory: give the .river files in it", .{}),
+        error.AccessDenied, error.PermissionDenied => try report.whole(w, path, .err, "this file may not be read", .{}),
+        error.StreamTooLong => try report.whole(w, path, .err, "this file is longer than a story file may be ({d} bytes)", .{syntax.max_file}),
+        else => try report.whole(w, path, .err, "this file cannot be read ({t})", .{e}),
+    }
 }

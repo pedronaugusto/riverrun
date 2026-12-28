@@ -121,10 +121,14 @@ fn programOf(b: *std.Build, dep: *std.Build.Dependency, options: ProgramOptions)
 
 /// `riverrun check` over `files` with `program`, as a step that fails when the story has an error and prints every
 /// diagnostic: what a game hangs on a step of its own, and a package's tests check its documentation's stories with.
-pub fn addCheck(b: *std.Build, program: *std.Build.Step.Compile, files: []const std.Build.LazyPath, options: struct { release: bool = false }) *std.Build.Step.Run {
+pub fn addCheck(b: *std.Build, program: *std.Build.Step.Compile, files: []const std.Build.LazyPath, options: struct { release: bool = false, translations: []const Translation = &.{} }) *std.Build.Step.Run {
     const run = b.addRunArtifact(program);
     run.addArg("check");
     if (options.release) run.addArg("--release");
+    for (options.translations) |t| {
+        run.addArg("--translation");
+        run.addFileArg2(t.file, .{});
+    }
     for (files) |f| run.addFileArg2(f, .{});
     return run;
 }
@@ -136,19 +140,32 @@ pub const StoryOptions = struct {
     vocabulary: std.Build.LazyPath,
     /// The compiler sides the vocabulary imports, as `ProgramOptions.packages`.
     packages: []const std.Build.Module.Import = &.{},
-    /// A release refuses a line or a choice without its id, `^…` at its end.
+    /// A release refuses a line or a choice without its id, `^…` at its end, and a translation that lacks one's words.
     release: bool = false,
+    /// The languages the story is told in beside its own: each a file `riverrun translate` writes, held to the story
+    /// by the build and embedded as the string table a session takes for the story's own.
+    translations: []const Translation = &.{},
     name: []const u8 = "story",
 };
 
-/// A story compiled while a game builds: its graph and string table, a module whose `graph` and `words` embed them,
-/// the `riverrun` program that compiled it, with the vocabulary in it, and a step that checks the story with it.
+/// A language of a story: what the story's module names it, and its file.
+pub const Translation = struct { name: []const u8, file: std.Build.LazyPath };
+
+/// A language's string table, made while a game builds.
+pub const Translated = struct { name: []const u8, words: std.Build.LazyPath };
+
+/// A story compiled while a game builds: its graph and string table, a module whose `graph` and `words` embed them
+/// (and its `translations` each language's, `.{ .name, .words }`), the `riverrun` program that compiled it, with the
+/// vocabulary in it, and a step that checks the story with it.
 pub const Story = struct {
     graph: std.Build.LazyPath,
     words: std.Build.LazyPath,
+    /// Its languages, in the order given.
+    translations: []const Translated = &.{},
     module: *std.Build.Module,
     program: *std.Build.Step.Compile,
-    /// `riverrun check` over the story's files: a game's `zig build story`, which checks without building the game.
+    /// `riverrun check` over the story's files and its translations: a game's `zig build story`, which checks without
+    /// building the game.
     check: *std.Build.Step.Run,
 };
 
@@ -170,22 +187,36 @@ pub fn addStory(b: *std.Build, dep: *std.Build.Dependency, options: StoryOptions
     const graph = run.addOutputFileArg2(b.fmt("{s}.graph", .{options.name}), .{ .prefix = "--graph=" });
     const words = run.addOutputFileArg2(b.fmt("{s}.words", .{options.name}), .{ .prefix = "--words=" });
     if (options.release) run.addArg("--release");
-    for (options.files) |f| addPath(run, f);
     const embed = b.addWriteFiles();
     _ = embed.addCopyFile(graph, "story.graph");
     _ = embed.addCopyFile(words, "story.words");
-    const root = embed.add("story.zig",
+    var root: std.ArrayList(u8) = .empty;
+    root.appendSlice(b.allocator,
         \\//! A story riverrun compiled at build time.
         \\pub const graph = @embedFile("story.graph");
         \\pub const words = @embedFile("story.words");
+        \\/// A language the story is told in, and its string table.
+        \\pub const Translation = struct { name: []const u8, words: []const u8 };
+        \\pub const translations = [_]Translation{
         \\
-    );
+    ) catch @panic("OOM");
+    const translated = b.allocator.alloc(Translated, options.translations.len) catch @panic("OOM");
+    for (options.translations, translated, 0..) |t, *out, i| {
+        run.addArg("--translation");
+        addPath(run, t.file);
+        out.* = .{ .name = t.name, .words = run.addOutputFileArg2(b.fmt("{s}.{d}.words", .{ options.name, i }), .{ .prefix = "--translated=" }) };
+        _ = embed.addCopyFile(out.words, b.fmt("story.{d}.words", .{i}));
+        root.print(b.allocator, "    .{{ .name = \"{f}\", .words = @embedFile(\"story.{d}.words\") }},\n", .{ std.zig.fmtString(t.name), i }) catch @panic("OOM");
+    }
+    root.appendSlice(b.allocator, "};\n") catch @panic("OOM");
+    for (options.files) |f| addPath(run, f);
     return .{
         .graph = graph,
         .words = words,
-        .module = b.createModule(.{ .root_source_file = root }),
+        .translations = translated,
+        .module = b.createModule(.{ .root_source_file = embed.add("story.zig", root.items) }),
         .program = program,
-        .check = addCheck(b, program, options.files, .{ .release = options.release }),
+        .check = addCheck(b, program, options.files, .{ .release = options.release, .translations = options.translations }),
     };
 }
 
@@ -334,6 +365,7 @@ fn programTests(b: *std.Build, package: *std.Build.Dependency, test_step: *std.B
     untagged.expectStdOutMatch("sample.river:11:1-11:35: error: this has no id: `riverrun tag` writes one\n");
     untagged.expectStdOutMatch("sample.river:13:1-13:19: error: this has no id: `riverrun tag` writes one\n");
     test_step.dependOn(&untagged.step);
+    translateTests(b, program, p, test_step);
     // played from a script: the transcript, and a status that says how it ended
     const played = playRun(b, program, &.{ "--set", "furs = 2", "-i", "1" }, p.path("tools/testdata/sample.river"));
     played.expectExitCode(0);
@@ -400,6 +432,40 @@ fn programTests(b: *std.Build, package: *std.Build.Dependency, test_step: *std.B
     broken.expectExitCode(4);
     broken.expectStdOutMatch("broken.river:9:1-9:11: error: a sum, or a change, passed what an int holds (64 bits) (Overflow)\n");
     test_step.dependOn(&broken.step);
+}
+
+// A language's file: written for a new language, told of what it lacks and what is wrong with it, and played in.
+fn translateTests(b: *std.Build, program: *std.Build.Step.Compile, p: *std.Build, test_step: *std.Build.Step) void {
+    const ferry = p.path("tools/testdata/tagged.river");
+    const french = p.path("tools/testdata/tagged.fr.po");
+    const begun = b.addRunArtifact(program);
+    begun.addArg("translate");
+    const blank = begun.addOutputFileArg2("tagged.po", .{ .prefix = "--to=" });
+    begun.addArgs(&.{ "--locale", "pt-BR" });
+    begun.addFileArg2(ferry, .{});
+    begun.expectStdOutMatch(": 0 of 4 lines translated\n");
+    const written = b.addCheckFile(blank, .{ .expected_matches = &.{
+        "\"Language: pt-BR\\n\"\n",
+        "#. Ada\n#. {0}: hands\n",
+        "\nmsgctxt \"k1\"\nmsgid \"The river is up {0} hands.\"\nmsgstr \"\"\n",
+    } });
+    test_step.dependOn(&written.step);
+    const lacking = b.addRunArtifact(program);
+    lacking.addArgs(&.{ "check", "--release", "--translation" });
+    lacking.addFileArg2(french, .{});
+    lacking.addFileArg2(ferry, .{});
+    lacking.expectExitCode(1);
+    lacking.expectStdOutMatch("tagged.fr.po:10:8-10:28: error: these words were made for an older line, `The river is up.`, which is now `The river is up {0} hands.`: `riverrun translate` brings the file up to date\n");
+    lacking.expectStdOutMatch("has no words for this (`k2`): `riverrun translate` adds it\n");
+    test_step.dependOn(&lacking.step);
+    const told = b.addRunArtifact(program);
+    told.addArgs(&.{ "play", "-i", "1", "--translation" }); // what it has no words for is told in the story's
+    told.addFileArg2(french, .{});
+    told.addFileArg2(ferry, .{});
+    told.setStdIn(.{ .bytes = "" });
+    told.expectExitCode(0);
+    told.expectStdOutMatch("ADA: La rivière monte.\n");
+    test_step.dependOn(&told.step);
 }
 
 // `riverrun play` over a story with `args`, its standard input empty, so a script is all it is given.
@@ -770,6 +836,14 @@ fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
         .vocabulary = p.path("tools/testdata/vocabulary.zig"),
         .packages = &.{.{ .name = "stall-compiler", .module = stall }},
     });
+    const ferry = addStory(b, river, .{
+        .files = &.{p.path("tools/testdata/tagged.river")},
+        .vocabulary = p.path("tools/testdata/vocabulary.zig"),
+        .packages = &.{.{ .name = "stall-compiler", .module = stall }},
+        .release = true,
+        .translations = &.{.{ .name = "nb", .file = p.path("tools/testdata/tagged.nb.po") }},
+        .name = "ferry",
+    });
     return b.addTest(.{
         .name = "add-story-tests",
         .filters = filters,
@@ -780,6 +854,7 @@ fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
             .imports = &.{
                 .{ .name = "riverrun", .module = b.dependency("riverrun", .{ .target = target, .optimize = optimize }).module("riverrun") },
                 .{ .name = "story", .module = sample.module },
+                .{ .name = "ferry", .module = ferry.module },
                 .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown") },
             },
         }),

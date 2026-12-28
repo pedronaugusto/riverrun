@@ -26,7 +26,7 @@ const Writing = struct {
 pub fn text(c: *Compiler, id: []const u8, t: ast.Text) Error!story.TextId {
     var w: Writing = .{ .id = id };
     try pieces(c, &w, t);
-    return c.b.text(try c.b.line(id, w.template.items), w.slots.items);
+    return c.b.text(try c.line(id, w.template.items), w.slots.items);
 }
 
 fn pieces(c: *Compiler, w: *Writing, t: ast.Text) Error!void {
@@ -50,7 +50,7 @@ fn pieces(c: *Compiler, w: *Writing, t: ast.Text) Error!void {
         .select => |*sel| {
             const typed = c.checked.exprs.get(&sel.operand) orelse unreachable; // unreachable: the checker typed it
             const s: story.Slot = if (typed.ref != null and typed.ref.? == .speaker)
-                .{ .kind = .gender, .expr = try c.expr(&.{.of(.int, try c.b.int(c.cast[typed.ref.?.speaker.raw()].raw()))}) }
+                .{ .kind = .gender, .expr = try c.exprAt(&.{.of(.int, try c.b.int(c.cast[typed.ref.?.speaker.raw()].raw()))}, sel.operand.span) }
             else
                 .{ .kind = if (typed.type == .int) .plural else .gender, .expr = try exprs.value(c, &sel.operand) };
             const i = try slot(c, w, s);

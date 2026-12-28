@@ -385,6 +385,7 @@ const river = b.dependency("riverrun", riverrun.building(b));
 const story = riverrun.addStory(b, river, .{
     .files = &.{b.path("story/main.river")},
     .vocabulary = b.path("src/vocabulary.zig"),
+    .translations = &.{.{ .name = "fr", .file = b.path("po/fr.po") }},
 });
 exe.root_module.addImport("story", story.module);
 // zig-out/bin/riverrun, with the game's vocabulary: riverrun check story/*.river
@@ -398,6 +399,11 @@ b.step("story", "Check the story").dependOn(&story.check.step);
   `addStory` in `.packages` by the name the vocabulary imports it by.
 - `story.module` embeds the compiled story, `graph` and `words`, the string table; the game loads them with the
   runtime, the `riverrun` module, built for the game's own target.
+- `.translations` names each language the game is told in and its file, which `riverrun translate --to po/fr.po
+  --locale fr story/*.river` writes and later brings up to date. The build holds each to the story, and `story.module`
+  has them as `translations`, each its `name` and its `words`, the string table the game gives a session in the place
+  of the story's own. A line with no words yet, or whose words were made before it was reworded, is a warning; a
+  release refuses it.
 - `story.program` is the `riverrun` program; `story.check` is a step that runs `riverrun check` over the story's
   files. `.release = true` builds a release, which needs every id ([chapter 6](06-text-that-varies.md)).
 

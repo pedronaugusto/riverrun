@@ -8,8 +8,8 @@ riverrun reads, checks and runs stories written in `.river` files.
   registers (their kinds of section, tags, checks and passes) on one riverrun.
 - `riverrun-tools` and the `riverrun` program, which the game's build makes with its vocabulary in it:
   `riverrun check` checks a story exactly as that build does, without building the game, `riverrun tag` gives
-  every line and choice its id, and `riverrun play` plays it as the game would, in a terminal or from a script of
-  inputs that writes a transcript.
+  every line and choice its id, `riverrun play` plays it as the game would, in a terminal or from a script of
+  inputs that writes a transcript, and `riverrun translate` writes a language's file and keeps it up to date.
 
 A compiled story is graph data, specified in [docs/format.md](docs/format.md), so any engine's runtime can read
 it. The design is [docs/design.md](docs/design.md). A writer starts with [the manual](docs/manual/README.md).
@@ -27,6 +27,7 @@ const river = b.dependency("riverrun", riverrun.building(b));
 const story = riverrun.addStory(b, river, .{
     .files = &.{b.path("story/main.river")},
     .vocabulary = b.path("src/vocabulary.zig"),
+    .translations = &.{.{ .name = "fr", .file = b.path("po/fr.po") }},
 });
 exe.root_module.addImport("story", story.module);
 // zig-out/bin/riverrun, with the game's vocabulary: riverrun check story/*.river
@@ -43,8 +44,21 @@ The compiler fetches xenoglyph and strand, and the program ensign, lazily, only 
 riverrun check [--release] FILE…        check the story as the game's build does; exit 1 on an error
 riverrun tag [--check] FILE…            give every line and choice its id, ^ and six letters and digits
 riverrun play [options] FILE…           play the story as the game would
+riverrun translate --to PATH FILE…      write a language's file, or bring it up to date with the story
 riverrun compile --graph P --words P FILE…   what addStory runs
 ```
+
+A translation is a gettext PO file a language, which translators' tools open. A line is found in it by its id, and
+its entry keeps the words it was made from:
+
+```
+$ riverrun translate --to po/fr.po --locale fr story/*.river     # begin one, or bring it up to date
+$ riverrun check --translation po/fr.po story/*.river
+po/fr.po:14:8-14:31: warning: these words were made for an older line, `The river is up.`, which is now `The river is up {0} hands.`: `riverrun translate` brings the file up to date
+```
+
+A line with no words, or with words made for an older line, is a warning, and an error with `--release`; a value the
+line has not is always an error.
 
 `riverrun play` starts where the game starts the story (or `--from SECTION`), with what the game has done
 (`--set 'spot = door'`, `--wait 27`, `--call 'start bounty target=wolf'`), and runs the story's rules and its

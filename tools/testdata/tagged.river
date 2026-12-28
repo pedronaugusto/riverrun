@@ -1,0 +1,10 @@
+// A story whose lines have their ids: what a translation is written for, held to and told in.
+cast:
+  ada "Ada"
+facts:
+  hands: int   (game)
+== ferry
+ADA: The river is up {hands} hands. ^k1
+* Cross. ^k2
+  Over. ^k3
+-> end

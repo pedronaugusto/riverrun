@@ -8,6 +8,7 @@ const std = @import("std");
 const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const river = @import("riverrun-compiler");
+const story = @import("riverrun").story;
 
 const Manuscript = @This();
 const syntax = river.syntax;
@@ -79,6 +80,34 @@ pub fn compile(m: *Manuscript, passes: []const river.compile.Pass) river.compile
     };
 }
 
+/// What the story it compiled may be refused as when it is read back, which is riverrun's fault and not the writer's,
+/// and what a table of its words may be.
+pub const TranslateError = story.Error || error{ OutOfMemory, TooLarge, TooManyFiles };
+
+/// A language's file read as the story's next: a diagnostic about it is placed in `files` as one about a page is.
+pub fn translation(m: *Manuscript, page: Page) error{ OutOfMemory, TooManyFiles }!river.translate.File {
+    if (m.files.len == max_files) return error.TooManyFiles;
+    const a = m.arena.allocator();
+    const file = try river.translate.po.read(a, m.gpa, &m.diags, @intCast(m.files.len), try a.dupe(u8, page.path), try a.dupe(u8, page.text)); // safe: below max_files
+    m.files = try std.mem.concat(a, ast.File, &.{ m.files, &.{file.source} });
+    return file;
+}
+
+/// The string table a language's file gives the story it compiled, held to it; null when it is refused, the reasons
+/// in the diagnostics. The caller owns it.
+pub fn table(m: *Manuscript, compiled: *const river.compile.Compiled, file: *const river.translate.File, options: river.translate.Options) TranslateError!?[]u8 {
+    const s: story.Story = try .init(compiled.graph, .{});
+    const words: story.Strings = try .init(compiled.words, .{});
+    return river.translate.table(m.gpa, &m.diags, .{ .files = m.files, .story = &s, .words = &words, .where = &compiled.where }, file, options);
+}
+
+/// The entries of a language's file brought up to date with the story it compiled, or a new one's, on the arena.
+pub fn update(m: *Manuscript, compiled: *const river.compile.Compiled, old: ?*const river.translate.File) TranslateError![]const river.translate.Entry {
+    const s: story.Story = try .init(compiled.graph, .{});
+    const words: story.Strings = try .init(compiled.words, .{});
+    return river.translate.update(m.arena.allocator(), .{ .files = m.files, .story = &s, .words = &words, .where = &compiled.where }, old);
+}
+
 /// Reads, checks and compiles `pages` with a joined vocabulary, as the game's build does.
 pub fn build(gpa: std.mem.Allocator, pages: []const Page, joined: river.Joined, mode: river.check.Mode) (river.compile.Compiler.Error || error{TooManyFiles})!struct { Manuscript, ?river.compile.Compiled } {
     var m: Manuscript = try .read(gpa, pages);
@@ -109,4 +138,29 @@ test "a story is read, checked and compiled as one, and refused with every reaso
         try std.testing.expect(out == null);
         try std.testing.expect(m.errors() > 0);
     }
+}
+
+test "a language's file is read as the story's next, placed as a page is, and brought up to date" {
+    const gpa = std.testing.allocator;
+    const joined = comptime river.join(struct {
+        pub const options: river.check.Options = .{};
+    });
+    var m, var out = try build(gpa, &.{.{ .path = "a.river", .text = "== a\nGo. ^k1\nStay. ^k2\n-> end\n" }}, joined, .release);
+    defer m.deinit();
+    defer out.?.deinit(gpa);
+    const file = try m.translation(.{ .path = "fr.po", .text = "msgid \"\"\nmsgstr \"Language: fr\\n\"\n\nmsgctxt \"k1\"\nmsgid \"Go.\"\nmsgstr \"Va{0}.\"\n" });
+    try expect.equal(@as(usize, 2), m.files.len);
+    try expect.equal(@as(?[]u8, null), try m.table(&out.?, &file, .{ .mode = .release }));
+    var said: std.Io.Writer.Allocating = .init(gpa);
+    defer said.deinit();
+    try @import("report.zig").all(&said.writer, m.files, &m.diags);
+    try std.testing.expectEqualStrings(
+        \\fr.po:6:8-6:16: error: these words use a place the line has not: it has none
+        \\a.river:3:1-3:6: error: fr.po has no words for this (`k2`): `riverrun translate` adds it
+        \\
+    , said.written());
+    const entries = try m.update(&out.?, &file);
+    try expect.equal(@as(usize, 2), entries.len);
+    try std.testing.expectEqualStrings("Va{0}.", entries[0].words);
+    try std.testing.expectEqualStrings("Stay.", entries[1].source);
 }

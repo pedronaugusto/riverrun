@@ -1,0 +1,10 @@
+msgid ""
+msgstr "Language: fr\n"
+
+msgctxt "cast:ada"
+msgid "Ada"
+msgstr "Ada"
+
+msgctxt "k1"
+msgid "The river is up."
+msgstr "La rivière monte."

@@ -1,0 +1,31 @@
+msgid ""
+msgstr ""
+"Language: nb\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. a speaker's name
+#: tagged.river:3
+msgctxt "cast:ada"
+msgid "Ada"
+msgstr "Ada"
+
+#. Ada
+#. {0}: hands
+#: tagged.river:7
+msgctxt "k1"
+msgid "The river is up {0} hands."
+msgstr "Elva har steget {0} håndsbredder."
+
+#. a choice
+#: tagged.river:8
+msgctxt "k2"
+msgid "Cross."
+msgstr "Kryss."
+
+#. narration
+#: tagged.river:9
+msgctxt "k3"
+msgid "Over."
+msgstr "Over."

@@ -21,6 +21,7 @@ pub fn build(b: *std.Build) void {
     const story = riverrun.addStory(b, river, .{
         .files = &.{b.path("story/main.river")},
         .vocabulary = b.path("src/vocabulary.zig"),
+        .translations = &.{.{ .name = "fr", .file = b.path("po/fr.po") }},
     });
     exe.root_module.addImport("story", story.module);
     // zig-out/bin/riverrun, with the game's vocabulary: riverrun check story/*.river

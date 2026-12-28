@@ -35,3 +35,23 @@ test "a package registered through addStory declared its facts and wrote its blo
     try std.testing.expectEqualStrings("world", s.scope(s.fact(furs).scope));
     try expect.equalSlices(u8, &.{2}, s.block("stall").?.bytes);
 }
+
+test "a translation given to addStory is embedded by its name, and a session tells the story in it" {
+    const gpa = std.testing.allocator;
+    const ferry = @import("ferry");
+    try expect.equal(@as(usize, 1), ferry.translations.len);
+    try std.testing.expectEqualStrings("nb", ferry.translations[0].name);
+    const s: riverrun.story.Story = try .init(ferry.graph, .{});
+    const words: riverrun.story.Strings = try .init(ferry.translations[0].words, .{});
+    try riverrun.story.checkStrings(&s, &words);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var memory: riverrun.facts.Memory = try .init(gpa, try s.schema(arena.allocator()));
+    defer memory.deinit();
+    try memory.set(s.factNamed("hands").?, .{ .int = 4 });
+    var session: riverrun.run.Session = try .init(gpa, &s, &words, memory.store(), &riverrun.run.Host.none, .{});
+    defer session.deinit();
+    const flow: riverrun.run.FlowId = .fromRaw(0);
+    try session.start(flow, s.sectionNamed("ferry").?);
+    try std.testing.expectEqualStrings("Elva har steget 4 håndsbredder.", (try session.next(flow)).line.text);
+}

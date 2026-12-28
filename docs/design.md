@@ -478,9 +478,9 @@ Built: all of it, `addStory` included.
 
 ## The program
 
-`riverrun` is what a writer runs, or an AI writing for one: `riverrun check`, `riverrun tag`, `riverrun play` and
-`riverrun compile`, its arguments read by ensign. A vocabulary is Zig, since a package's kinds, judges, checks and passes are
-functions, so no program can read one when it starts: the game's build makes the program with its vocabulary and
+`riverrun` is what a writer runs, or an AI writing for one: `riverrun check`, `riverrun tag`, `riverrun play`,
+`riverrun translate` and `riverrun compile`, its arguments read by ensign. A vocabulary is Zig, since a package's
+kinds, judges, checks and passes are functions, so no program can read one when it starts: the game's build makes the program with its vocabulary and
 its packages compiled in, `riverrun.addProgram(b, dep, .{ .vocabulary, .packages })`, and that program is the one
 `addStory` compiles the story with. `addStory` hands it back, `Story.program`, with `Story.check`, a step that runs
 `riverrun check` over the story's files; a game installs the program, or hangs the step on one of its own, so a
@@ -510,6 +510,8 @@ of names beside the Zig, to fall out of step with it. *Protects:* a story that c
   game's place ("Playing", below): in the terminal, or from a script of inputs, writing a transcript.
 - **`riverrun compile --graph PATH --words PATH [--release] FILE…`** is what `addStory` runs: `check`, then the
   graph and the string table written, the diagnostics to standard error.
+- **`riverrun translate --to PATH [--locale TAG] FILE…`** writes a language's file, or brings it up to date
+  ("Translations", below); `check` and `compile` take each file with `--translation`, and `play` tells the story in one.
 
 **Diagnostics**, one to a line, in one form for every command, which a person reads, an editor jumps to and an AI
 parses:
@@ -711,6 +713,58 @@ going round 10,000 times without the player is never what a writer means, and a 
 stopped, so a knob would only move the place a loop is reported.
 
 Built: all of it. Not built: saving a play session, the editor's front.
+
+## Translations
+
+A translation is a string table for the same graph, and a game swaps one in as it swaps nothing else. What a
+translator and an actor hold is a text file a language, `po/fr.po`, which `riverrun translate` writes and brings up
+to date, and which `check` and `addStory` hold to the story as they hold the story to the game.
+
+**A line is known by its id, and a sentence by its words.** The two known answers each lack one half. A tool that
+knows a string by its words (gettext's `msgid` alone) loses the translation when a comma moves, and gives one
+translation to two lines that read the same and mean two things. A tool that knows it by an id alone keeps the
+translation and cannot say that the sentence it was made from is gone. riverrun has the ids already, `^k7f3a2`, which
+`riverrun tag` writes and nobody types, so an entry is found by its id through any edit or move; and each entry
+keeps the words it was made from, so a line reworded since is told as that, with the words it had. A writer does
+nothing by hand for either.
+
+**The file is gettext's PO,** which every translator's tool opens, and it holds what is needed with nothing left over:
+
+```
+#. Dad [delivery quietly]
+#. {0}: dies_at
+#: story/kitchen.river:12
+#, fuzzy
+#| msgid "Frank died at {0}."
+msgctxt "k7f3a2"
+msgid "Frank died, at {0}."
+msgstr "Frank est mort à {0}."
+```
+
+`#.` says who speaks and how, and what each place holds as the writer wrote it: an actor's script is the same file.
+`msgctxt` is the line's id; `msgid` its template, the words with a numbered place for each value and each choice of
+words; `msgstr` the same in the language, its places moved, left out or used twice as the language needs, a plural's
+branches labelled with its own categories. `#, fuzzy` with `#|` is PO's own way to say that the words were made for
+an older line. gettext's plural entries are refused: a line's plural is in its template, where it can stand beside
+another. Every line of the string table is an entry: lines, choices, speakers' names and notes, and a tag's words.
+
+- **`riverrun translate --to po/fr.po [--locale fr] FILE…`** writes the file, or brings it up to date: a new line comes
+  with no words; one reworded keeps its words, marked older, with the line they were made for, and loses the mark if
+  the line is put back; one gone from the story is kept at the end as PO keeps what is obsolete (`#~`), and comes
+  back with its line. A translator's own notes (`#`) and flags stay. The same story and file always give the same
+  bytes. A line needs its id, so a story with one untagged is refused, as a release refuses it.
+- **What the check tells,** each at its place: a line with no words, at the entry, or at the line where the file has
+  none; words made for an older line, whether marked or found by comparing; a place the line has not, a branch or a
+  category wrong, a brace not closed; words wider than the game's box; an entry of no line; and a PO file that is
+  not one. In a development build what is only unfinished (no words, older words) is a warning, and the story's own
+  words stand in where there are none; a release refuses it. What the runtime could not tell is an error in both.
+- **`addStory`** takes `translations`, each a name and its file, and its module has `translations`, the tables by name.
+  A session's words are the table it was given: a game that changes language gives another (`Session.words`), and a
+  line in hand is worded again in it (`held`).
+
+*Protects:* a translation that a typo fixed, a scene moved or a line reworded never loses, and never hides.
+
+Built: all of it.
 
 ## The compiled format
 
@@ -949,6 +1003,7 @@ facts     types, scopes, the store interface, the default store, snapshots      
 story     the compiled format: builder, writer, validated reader               facts · built
 check     resolve and check the tree against a host's schema → a checked story  syntax, story, facts · built
 compile   a checked story → the format, file by file, then linked              syntax, check, story, facts · built
+translate a language's PO file, written, brought up to date and held to a story  compile, check, story · built
 json      a compiled story and a scope's facts as JSON, on strand              story, facts · built
 run       the executor over the format and a store                             story, facts · built
 react     conditions watched as facts change, and rules fired over them        run, story, facts · built
@@ -957,7 +1012,7 @@ tools     the model every tool shows, and the program on ensign                 
 ```
 
 The layers are three modules. `riverrun`, the runtime, is `facts`, `story`, `run` and `react` on std and aegis alone;
-`riverrun-compiler` is `syntax`, `check`, `compile` and `json`, standing on the runtime and adding
+`riverrun-compiler` is `syntax`, `check`, `compile`, `translate` and `json`, standing on the runtime and adding
 xenoglyph (for widths) and strand (for JSON), both lazy dependencies. A game that only tells stories imports
 `riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a tool
 asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime

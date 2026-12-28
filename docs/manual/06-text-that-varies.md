@@ -195,7 +195,8 @@ A line's words are everything after its colon, and the game is given the line wh
 words in their places. When the story is built, each line goes into a table of its own, the string table, with a
 numbered place for each value and each choice of words. A translator writes the whole line again in their language,
 in the order their language puts it, with their language's words for one and for many and for each gender, and the
-game says the translated line in its place.
+game says the translated line in its place. `riverrun translate` writes the file they work in, and keeps it up to date
+as the story is edited ([chapter 7](07-the-games-vocabulary.md)).
 
 So write each sentence as one line, with what varies inside its braces. Two rows are two lines, to the game, the
 translator and the actor: a sentence begun on one row and finished on the next cannot be put into another language
