@@ -11,7 +11,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const linkage = b.option(std.builtin.LinkMode, "linkage", "How the C library is linked: static (the default) or dynamic") orelse .static;
+    const linkage = b.option(std.lang.LinkMode, "linkage", "How the C library is linked: static (the default) or dynamic") orelse .static;
     const runtime = b.addModule("riverrun", .{
         .root_source_file = b.path("src/riverrun.zig"),
         .target = target,
