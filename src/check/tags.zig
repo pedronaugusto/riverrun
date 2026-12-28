@@ -110,7 +110,9 @@ fn placeName(at: Schema.Place) []const u8 {
 fn own(c: *Checker, from: ?sym.SectionId, tag: *const ast.Tag, at: Schema.Place) Error!void {
     const weight = std.mem.eql(u8, tag.key.text, schema_file.weight_key);
     const kind: ?sym.Section.Kind = if (from) |s| c.section(s).kind else null;
-    const fits = at == .part and kind != null and (if (weight) kind.? == .pool else kind.? == .rules);
+    // a kind that is not one, which was refused, may have been meant for either
+    const unknown = if (from) |s| c.section(s).kind == .other and c.kindOfSection(s) == null else false;
+    const fits = at == .part and kind != null and (unknown or (if (weight) kind.? == .pool else kind.? == .rules));
     if (!fits) return c.err(tag.key.span, "`{s}` is riverrun's, and belongs on {s}", .{ tag.key.text, if (weight) "a pool's candidate" else "a rule" });
     const n = if (tag.values.len == 1) std.fmt.parseInt(u32, tag.values[0], 10) catch null else null;
     if (n == null or n.? == 0 or (weight and n.? > std.math.maxInt(u16))) {
@@ -174,6 +176,7 @@ fn values(c: *Checker, where: Where, tag: *const ast.Tag, key: *const Schema.Key
 // The tag's value `i`, one of the values of the story's fact `fact`.
 fn valueOf(c: *Checker, module: sym.ModuleId, tag: *const ast.Tag, key: *const Schema.Key, fact: []const u8, i: usize) Error!void {
     const e = enumNamed(c, module, fact) orelse {
+        if (try c.wasRefused(fact)) return;
         return c.err(tag.key.span, "the game's `{s}` takes the values of `{s}`, which the story does not declare as `one of` or `set of`", .{ key.name, fact });
     };
     const v = tag.values[i];

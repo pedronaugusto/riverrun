@@ -93,7 +93,7 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
 
 // Words that could not be read, as a value nothing is known of.
 fn hole(span: source.Span) ast.Piece {
-    return .{ .span = span, .kind = .{ .value = .{ .span = span, .kind = .broken } } };
+    return .{ .span = span, .kind = .{ .value = .{ .span = span, .kind = .{ .broken = null } } } };
 }
 
 // The marks a run of words has opened and not ended.

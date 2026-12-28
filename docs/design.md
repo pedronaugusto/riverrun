@@ -532,16 +532,19 @@ comes at once.
 of, and reads on:
 
 - an expression keeps what stands before the mistake (`{ coins > }` still asks for `coins`) and has a hole for the
-  rest, a call not closed being all hole; the checker finds no type in a hole and says nothing of it;
+  rest, a call not closed being all hole; one that was whole before the mistake (`{ coins x }`) is kept in the hole,
+  and what it names is checked. The checker finds no type in a hole and says nothing of it;
 - a line's words go on past a stray `}` or a `[` not closed, and stop only at a `{` not closed, since what it holds
   cannot be told from what follows it;
 - a row that is no statement keeps the rows under it, and they are checked where they stand. After it, and nowhere
   else, nothing is said of a way that runs off or of a row nothing reaches, since the row may have been the way;
-- a heading whose name is not one heads its section all the same: its rows are checked, and nothing goes to it.
+- a heading whose name is not one heads its section all the same: its rows are checked, and nothing goes to it. One
+  whose kind is not one is a section of a kind not known: its rows are checked, and nothing is said of its shape.
 
 **A refused declaration is a name known.** Its name is kept without what it declares, and nothing is said where it is
-used: a fact whose type is half typed is one mistake, not one at every line that reads it. A flow to a name so kept
-goes somewhere unknown, so nothing is then called unreached.
+used: a fact whose type is half typed is one mistake, not one at every line that reads it, and so is one with no `:`
+yet, by the name its row begins with. An id at the end of a row that was refused is not told as misplaced. A flow to
+a name so kept goes somewhere unknown, so nothing is then called unreached.
 
 **What is said once:** one problem to an expression, a bracket and a declaration, the first in it. Everything else is
 said for every one there is. A story with a hole is never compiled.

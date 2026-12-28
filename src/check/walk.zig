@@ -57,7 +57,7 @@ fn section(c: *Checker, id: sym.SectionId) Error!void {
         if (p.node.when) |*w| {
             // a rule's and a registered kind's conditions are watched; a pool's candidates are asked when called
             var watched = unit.scope;
-            watched.watched = s.kind == .rules or s.kind == .other;
+            watched.watched = s.kind == .rules or c.kindOfSection(id) != null;
             try exprs.condition(c, watched, w);
             if (never(c, w)) {
                 if (s.kind == .rules) {

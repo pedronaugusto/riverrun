@@ -29,14 +29,15 @@ pub const max_depth = 32;
 pub const Error = error{OutOfMemory};
 
 /// Reads `words`, of file `file`, into an expression in `arena`. The first problem is reported to `diags`, and what
-/// is left from there on is a hole, `.broken`, in the expression before it. Each node's span is the range it is written
+/// is left from there on is a hole, `.broken`, in the expression before it, or around it where that was whole. Each node's span is the range it is written
 /// in, an operator's from its left side to its right.
 pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, words: source.Placed) Error!*const ast.Expr {
     var p: Parser = .{ .arena = arena, .gpa = gpa, .diags = diags, .file = file, .text = words.text, .at = words.at };
     const e = try p.orExpr(0);
     p.space();
-    if (p.i != p.text.len) _ = try p.fail("unexpected `{s}` after the expression", .{p.text[p.i..]});
-    return e;
+    if (p.i == p.text.len) return e;
+    _ = try p.fail("unexpected `{s}` after the expression", .{p.text[p.i..]});
+    return p.node(e.span.start, .{ .broken = e });
 }
 
 const Parser = struct {
@@ -68,7 +69,7 @@ const Parser = struct {
         p.failed = true;
         const start = p.here();
         p.i = p.text.len;
-        return p.node(start, .broken);
+        return p.node(start, .{ .broken = null });
     }
 
     fn space(p: *Parser) void {
@@ -153,7 +154,7 @@ const Parser = struct {
             const op: ast.Expr.Op = switch (p.text[p.i]) {
                 '+' => .add,
                 '-' => if (p.i + 1 < p.text.len and p.text[p.i + 1] == '>') return lhs else .sub,
-                '*', '/', '%' => return p.formula(),
+                '*', '/', '%' => return p.formula(lhs),
                 else => return lhs,
             };
             p.i += 1;
@@ -163,15 +164,16 @@ const Parser = struct {
         }
     }
 
-    // `*`, `/` or `%` where a sum would go on: the boundary of what a story computes.
-    fn formula(p: *Parser) Error!*const ast.Expr {
+    // `*`, `/` or `%` where a sum, `lhs` so far, would go on: the boundary of what a story computes.
+    fn formula(p: *Parser, lhs: *const ast.Expr) Error!*const ast.Expr {
         const at = p.here();
         const what = switch (p.text[p.i]) {
             '*' => "`*` multiplies",
             '/' => "`/` divides",
             else => "`%` takes a remainder",
         };
-        return p.failAt(.{ .file = p.file, .start = at, .end = at + 1 }, "{s}, and a formula is the game's: a story adds and subtracts, and asks the game by name, through a query in `extern:`", .{what});
+        _ = try p.failAt(.{ .file = p.file, .start = at, .end = at + 1 }, "{s}, and a formula is the game's: a story adds and subtracts, and asks the game by name, through a query in `extern:`", .{what});
+        return p.node(lhs.span.start, .{ .broken = lhs });
     }
 
     fn eat(p: *Parser, s: []const u8) bool {
@@ -189,8 +191,9 @@ const Parser = struct {
         if (c == '(') {
             p.i += 1;
             const e = try p.orExpr(depth + 1);
-            if (!p.eat(")")) _ = try p.fail("`(` is not closed", .{});
-            return e;
+            if (p.eat(")")) return e;
+            _ = try p.fail("`(` is not closed", .{});
+            return p.node(at, .{ .broken = e });
         }
         if (c == '"') {
             const end = std.mem.findScalarPos(u8, p.text, p.i + 1, '"') orelse return p.fail("the text is not closed with `\"`", .{});
@@ -284,6 +287,20 @@ test "what stands before a mistake is kept, a hole after it, and the mistake sai
         try expect.equal(ast.Expr.Op.gt, e.kind.binary.op);
         try std.testing.expectEqualStrings("coins", e.kind.binary.lhs.kind.name);
         try std.testing.expect(e.kind.binary.rhs.kind == .broken);
+        try expect.equal(@as(usize, 1), diags.list.items.len);
+    }
+}
+
+test "an expression whole before a mistake is kept in the hole" {
+    const gpa = std.testing.allocator;
+    for ([_][]const u8{ "coins x", "(coins", "coins * 2 > 1" }) |words| {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        var diags: source.Diagnostics = .{};
+        defer diags.deinit(gpa);
+        const e = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = words, .at = 0 });
+        try std.testing.expectEqualStrings("coins", e.kind.broken.?.kind.name);
+        try expect.equal(source.Span{ .file = 0, .start = 0, .end = @intCast(words.len) }, e.span);
         try expect.equal(@as(usize, 1), diags.list.items.len);
     }
 }

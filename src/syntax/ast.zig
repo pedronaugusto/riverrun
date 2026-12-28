@@ -484,8 +484,9 @@ pub const Expr = struct {
         call: Call,
         not: *const Expr,
         binary: struct { op: Op, lhs: *const Expr, rhs: *const Expr },
-        /// What the reader refused, and said why: it has no type, and nothing more is said of it.
-        broken,
+        /// What the reader refused, and said why: it has no type, and nothing more is said of it. What stood whole
+        /// before the mistake is kept in it where an expression did, `coins` of `coins x`, and is checked alone.
+        broken: ?*const Expr,
     },
 
     /// `add` and `sub` are an int's `+` and `-`; the rest compare or join conditions.

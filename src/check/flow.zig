@@ -409,7 +409,7 @@ const Ways = struct {
                 continue;
             }
             if (!w.reached()) {
-                if (!w.unreached and !w.g.first) try w.g.c.warn(s.span, "nothing reaches this: the story always goes elsewhere before it", .{});
+                if (!w.unreached and !w.g.first and !w.g.c.astray) try w.g.c.warn(s.span, "nothing reaches this: the story always goes elsewhere before it", .{});
                 w.unreached = true;
                 return;
             }

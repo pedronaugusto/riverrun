@@ -103,7 +103,11 @@ fn infer(c: *Checker, scope: Scope, e: *const ast.Expr, hint: ?sym.Type) Error!?
         },
         .string => return record(c, e, .text, null),
         .boolean => return record(c, e, .boolean, null),
-        .broken => return null,
+        .broken => |before| {
+            // what stood whole before the mistake is checked; what it was to be part of is not known
+            if (before) |b| _ = try infer(c, scope, b, hint);
+            return null;
+        },
         .name => |n| return name(c, scope, e, n, hint),
         .call => |*call| return calls(c, scope, e, call),
         .not => |inner| {
@@ -137,7 +141,7 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
     if (hint != null and hint.? == .ref and lookup(c, scope, n) == null) {
         const kind = hint.?.ref;
         if (!c.knowsThing(kind, n)) {
-            try c.err(e.span, "the game has no {s} called `{s}`", .{ c.kinds.items[kind.raw()], n });
+            if (!try c.wasRefused(n)) try c.err(e.span, "the game has no {s} called `{s}`", .{ c.kinds.items[kind.raw()], n });
             return null;
         }
         return record(c, e, hint.?, .{ .thing = .{ .kind = kind, .id = n } });
@@ -166,9 +170,10 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
             return null;
         },
     };
+    if (try c.wasRefused(n)) return null;
     if (enumOf(hint)) |en| {
         try c.err(e.span, "`{s}` is not one of {s}", .{ n, try c.valueList(en) });
-    } else if (!try c.wasRefused(n)) try c.err(e.span, "nothing is called `{s}`: no fact, constant or condition", .{n});
+    } else try c.err(e.span, "nothing is called `{s}`: no fact, constant or condition", .{n});
     return null;
 }
 
@@ -436,7 +441,7 @@ fn seen(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) Er
     }
     const arg = &call.args[0];
     const visit = visitOf(c, scope, arg.kind.name) orelse {
-        try c.err(arg.span, "`seen` counts visits to a section, a part or a label: nothing is called `{s}`", .{arg.kind.name});
+        if (!try c.wasRefused(arg.kind.name)) try c.err(arg.span, "`seen` counts visits to a section, a part or a label: nothing is called `{s}`", .{arg.kind.name});
         return null;
     };
     c.visits.items[visit.raw()].read = true;
@@ -493,7 +498,7 @@ fn builtinArg(c: *Checker, scope: Scope, arg: *const ast.Expr, want: Checker.Bui
         .section => if (c.sectionNamed(scope.module, n)) |id| {
             _ = try record(c, arg, .int, .{ .target = .{ .section = id } });
             return .{ .section = id };
-        } else try c.err(arg.span, "nothing is called `{s}`: no section", .{n}),
+        } else if (!try c.wasRefused(n)) try c.err(arg.span, "nothing is called `{s}`: no section", .{n}),
         .int_fact, .fact => if (lookup(c, scope, n)) |named| if (named == .fact) {
             const t = c.facts.items[named.fact.raw()].type;
             if (want == .int_fact and t != .int) {
@@ -628,7 +633,9 @@ pub fn effect(c: *Checker, scope: Scope, eff: *const ast.Effect) Error!void {
 }
 
 // `[fact = action(…)]`: an action whose outcome the host decides, kept in `fact`. False when the value is no such call.
-fn outcome(c: *Checker, scope: Scope, v: *const ast.Expr, fact: sym.FactId) Error!bool {
+fn outcome(c: *Checker, scope: Scope, given: *const ast.Expr, fact: sym.FactId) Error!bool {
+    // a call with something left over after it is that call still
+    const v = if (given.kind == .broken) given.kind.broken orelse return false else given;
     if (v.kind != .call) return false;
     const named = lookup(c, scope, v.kind.call.name.text) orelse return false;
     if (named != .external or !c.externs.items[named.external.raw()].action) return false;

@@ -701,7 +701,7 @@ test "a mark among words is one the host knows there, on some words" {
     } };
     var o = try checkOne(
         \\facts:
-        \\  met: bool
+        \\  met: bool   (game)
         \\== hide
         \\The [wave 2]river[/wave] and the [wave]sea[/wave].
         \\The [wvae]river[/wvae].
@@ -1815,6 +1815,21 @@ test "one mistake is one message, whatever stands on its row, under it and after
         .{ .text = "-> end\n= \n  -> end\n", .line = 7, .col = 1, .message = "a part is `= name`" },
         .{ .text = "-> end\n== a\n-> end\n", .line = 7, .col = 4, .message = "the section `a` is declared twice: first at a.river:4:4" },
         .{ .text = "You have {coins, and more.\n-> end\n", .line = 6, .col = 10, .message = "`{` is not closed" },
+        // what is whole before a mistake is not taken for what it was to be part of
+        .{ .text = "{ coins x } Go.\n-> end\n", .line = 6, .col = 9, .message = "unexpected `x` after the expression" },
+        .{ .text = "{ (coins } Go.\n-> end\n", .line = 6, .col = 3, .message = "`(` is not closed" },
+        .{ .text = "[coins = 2 x]\n-> end\n", .line = 6, .col = 12, .message = "unexpected `x` after the expression" },
+        // an id or a tag that went with the words of a row refused
+        .{ .text = "{ met Go. ^k1\n-> end\n", .line = 6, .col = 1, .message = "`{` is not closed" },
+        .{ .text = "{ met Go.\n  [mood calm]\n-> end\n", .line = 6, .col = 1, .message = "`{` is not closed" },
+        .{ .text = "- (ask * Go. ^k1\n-> end\n", .line = 6, .col = 1, .message = "`(` is not closed" },
+        .{ .text = "~ coins += 1 ^k1\n-> end\n", .line = 6, .col = 1, .message = "`~` is gone: an effect is written in brackets, `[coins += 1]`" },
+        // a label refused may be where the flow comes back to
+        .{ .text = "- (ask me)\n* Go.\n  -> ask\nDone.\n-> end\n", .line = 6, .col = 1, .message = "`ask me` is not a name" },
+        // a section of a kind that is not one is not a scene for that
+        .{ .text = "-> end\n== barks (pool\n= dog   when { met }\n  [weight 2]\n  Woof.\n", .line = 7, .col = 1, .message = "`(` is not closed" },
+        .{ .text = "-> end\n== barks (po\n= dog   when { met }\n  Woof.\n", .line = 7, .col = 1, .message = "`(` is not closed" },
+        .{ .text = "-> end\n== barks (pol)\n= dog   when { met }\n  [weight 2]\n  Woof.\n", .line = 7, .col = 11, .message = "`(pol)` is not a kind of section: a scene, `(pool)`, or a kind the game registers" },
         .{ .text = "{coins as one: pelt | pelts}.\n-> end\n", .line = 6, .col = 23, .message = "a branch of a selection is `label: words`: `one: pelt`, `feminine: she`" },
     };
     for (cases) |case| {
@@ -1853,6 +1868,44 @@ test "a row refused hides neither what is wrong under it nor after it" {
     try expect.equal(@as(usize, 8), o.diags.list.items.len);
 }
 
+test "a name whose declaration was refused is told nothing of wherever it stands" {
+    var o = try checkHalf(
+        \\facts:
+        \\  coins int
+        \\  mood: one of calm, angry   (game)
+        \\const:
+        \\  fee 3
+        \\extern:
+        \\  tide int -> bool
+        \\== a
+        \\{ coins > fee } Go.
+        \\{ tide(1) } Stay.
+        \\{ mood = fee } Go on.
+        \\{ seen(fee) } Come back.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 2, 3, "a fact is `name: type`");
+    try o.has(.err, 5, 3, "a constant is `name = value`");
+    try o.has(.err, 7, 3, "an extern is `name(params) -> type`, or `name(params)` for an action");
+    try expect.equal(@as(usize, 3), o.diags.list.items.len);
+}
+
+test "what is whole before a mistake in an expression is checked" {
+    var o = try checkHalf(
+        \\== a
+        \\{ zork x } Go.
+        \\{ zork * 2 > 1 } Stay.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 2, 8, "unexpected `x` after the expression");
+    try o.has(.err, 2, 3, "nothing is called `zork`: no fact, constant or condition");
+    try o.has(.err, 3, 8, "`*` multiplies, and a formula is the game's: a story adds and subtracts, and asks the game by name, through a query in `extern:`");
+    try o.has(.err, 3, 3, "nothing is called `zork`: no fact, constant or condition");
+    try expect.equal(@as(usize, 4), o.diags.list.items.len);
+}
+
 test "every keystroke of a story reads and checks, and the whole of it is without a mistake" {
     const story =
         \\module harbour
@@ -1886,18 +1939,22 @@ test "every keystroke of a story reads and checks, and the whole of it is withou
         \\The rope.
         \\<-
     ;
-    const schema: check.Schema = .{ .keys = &.{.{ .name = "title", .on = .{ .section = true }, .value = .text }} };
+    const schema: check.Schema = .{ .keys = &.{
+        .{ .name = "title", .on = .{ .section = true }, .value = .text },
+        .{ .name = "delivery", .on = .{ .line = true }, .value = .text },
+    } };
+    const options: check.Options = .{ .schema = &schema, .delivery = "delivery" };
     for (0..story.len) |n| {
-        var o = try checkHalf(story[0..n], .{ .schema = &schema });
+        var o = try checkHalf(story[0..n], options);
         o.deinit();
         // and with the letter at `n` missed
         var without: [story.len]u8 = undefined;
         @memcpy(without[0..n], story[0..n]);
         @memcpy(without[n .. story.len - 1], story[n + 1 ..]);
-        var p = try checkHalf(without[0 .. story.len - 1], .{ .schema = &schema });
+        var p = try checkHalf(without[0 .. story.len - 1], options);
         p.deinit();
     }
-    var whole = try checkHalf(story, .{ .schema = &schema });
+    var whole = try checkHalf(story, options);
     defer whole.deinit();
     for (whole.diags.list.items) |d| std.debug.print("{d}:{d}: {s}\n", .{ whole.at(d).line, whole.at(d).col, d.message });
     try expect.equal(@as(usize, 0), whole.diags.list.items.len);

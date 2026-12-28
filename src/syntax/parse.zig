@@ -103,6 +103,17 @@ const Reader = struct {
         try r.refused.append(r.arena, n);
     }
 
+    // The name `p` begins with, as `refuse`, where it begins with one.
+    fn refuseFirst(r: *Reader, p: Placed) Error!void {
+        const n = p.to(brackets_mod.nameEnd(p.text));
+        if (n.text.len > 0) try r.refuse(n.text);
+    }
+
+    // The id of a row refused, which could not be told from a line: nothing is said of where it stands.
+    fn pass(r: *Reader, l: Line) Error!void {
+        if (l.id.text.len > 0) try r.taken.put(r.arena, l.id.at, {});
+    }
+
     // From the start of line `first` to the end of line `last`'s words and id.
     fn over(r: *const Reader, first: Line, last: Line) source.Span {
         return first.span(r.file).join(last.span(r.file));
@@ -129,6 +140,7 @@ const Reader = struct {
             const l = r.lines[r.i];
             if (l.indent != 0) {
                 try r.report(l, "this line is indented but belongs to nothing", .{});
+                try r.pass(l);
                 r.i += 1;
                 continue;
             }
@@ -138,6 +150,7 @@ const Reader = struct {
                 continue;
             }
             try r.report(l, "a story's lines belong in a section: `== name` comes first", .{});
+            try r.pass(l);
             r.i += 1;
         }
         for (r.lines) |l| if (l.id.text.len > 0 and !r.taken.contains(l.id.at)) {
@@ -322,6 +335,7 @@ const Reader = struct {
             const l = ls[k];
             const colon = std.mem.findScalar(u8, l.text.text, ':') orelse {
                 try r.report(l, "a fact is `name: type`", .{});
+                try r.refuseFirst(l.text);
                 continue;
             };
             // a type that ends with `,` goes on, on the lines under it
@@ -482,6 +496,7 @@ const Reader = struct {
         for (ls) |l| {
             const eq = std.mem.findScalar(u8, l.text.text, '=') orelse {
                 try r.report(l, "a constant is `name = value`", .{});
+                try r.refuseFirst(l.text);
                 continue;
             };
             const n = l.text.to(eq).trim();
@@ -537,10 +552,7 @@ const Reader = struct {
         for (ls) |l| {
             if (r.externOf(l)) |e| try out.append(r.arena, e) else |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.Invalid => {
-                    const n = l.text.to(std.mem.findScalar(u8, l.text.text, '(') orelse 0).trim();
-                    if (isName(n.text)) try r.refuse(n.text);
-                },
+                error.Invalid => try r.refuseFirst(l.text),
             }
         }
         return out.toOwnedSlice(r.arena);
@@ -827,19 +839,22 @@ const Reader = struct {
     }
 
     fn kindOf(r: *Reader, l: Line, t: Placed) Error!ast.Section.Kind {
-        const close = std.mem.findScalar(u8, t.text, ')') orelse {
-            try r.report(l, "`(` is not closed", .{});
-            return .scene;
-        };
-        const inner = t.cut(1, close).trim();
+        // one not closed is read as if it were at the end of its row, and nothing more is said of it
+        const close = std.mem.findScalar(u8, t.text, ')');
+        if (close == null) try r.report(l, "`(` is not closed", .{});
+        const inner = t.cut(1, close orelse t.text.len).trim();
         if (std.mem.eql(u8, inner.text, "pool")) return .{ .pool = 1 };
         if (std.mem.eql(u8, inner.text, "rules")) return .rules;
         if (std.mem.startsWith(u8, inner.text, "pool ")) {
             const n = std.fmt.parseInt(u16, std.mem.trim(u8, inner.text[5..], " "), 10) catch {
-                try r.report(l, "a pool gives a number of lines: `(pool 2)`", .{});
+                if (close != null) try r.report(l, "a pool gives a number of lines: `(pool 2)`", .{});
                 return .{ .pool = 1 };
             };
             return .{ .pool = n };
+        }
+        if (close == null) {
+            if (inner.text.len == 0) return .scene;
+            try r.refuse(inner.text);
         }
         return .{ .other = r.name(inner) };
     }
@@ -874,7 +889,8 @@ const Reader = struct {
                 t = t.from(close + 1).trim();
             } else {
                 try r.report(l, "`when` takes `{{ condition }}`", .{});
-                when = .{ .span = t.span(r.file), .kind = .broken };
+                when = .{ .span = t.span(r.file), .kind = .{ .broken = null } };
+                try r.pass(l);
                 t = t.from(t.text.len);
             }
         }
@@ -945,7 +961,8 @@ const Reader = struct {
         }
         if (depth > max_depth) {
             try r.report(l, "the story nests deeper than {d}", .{max_depth});
-            _ = r.block();
+            try r.pass(l);
+            for (r.block()) |under_it| try r.pass(under_it);
             return null;
         }
         r.i += 1;
@@ -982,6 +999,7 @@ const Reader = struct {
     fn onRow(r: *Reader, l: Line, under_row: Under, depth: usize) Error!ast.Stmt {
         if (depth == max_depth) {
             try r.report(l, "the story nests deeper than {d}", .{max_depth});
+            try r.pass(l);
         } else if (isElse(l.text.text)) {
             try r.strayElse(l);
         } else return r.stmtFrom(l, under_row, depth + 1);
@@ -1012,6 +1030,7 @@ const Reader = struct {
         if (std.mem.startsWith(u8, t.text, "->") or std.mem.eql(u8, t.text, "<-")) return r.leaf(l, under_row, .{ .flow = try r.flowOf(l, t) });
         if (t.text.len > 0 and t.text[0] == '~') {
             try r.report(l, "`~` is gone: an effect is written in brackets, `[{s}]`", .{std.mem.trim(u8, t.text[1..], " ")});
+            try r.pass(l);
             const told = t.from(1).trim();
             const n = told.to(brackets_mod.nameEnd(told.text));
             return .{ .broken = .{ .body = under_row.stmts, .leads = leads(l), .writes = if (n.text.len > 0) r.name(n) else null } };
@@ -1022,9 +1041,11 @@ const Reader = struct {
         if (t.text.len > 0 and t.text[0] == '{') {
             const close = text_mod.matching(t.text, 0) orelse {
                 try r.report(l, "`{{` is not closed", .{});
+                try r.pass(l);
                 // a condition, unless it was choosing a flow
                 if (leads(l)) return r.broken(l, &.{}, under_row);
-                return .{ .cond = .{ .cond = .{ .span = t.span(r.file), .kind = .broken }, .cond_span = t.span(r.file), .body = try r.gated(under_row) } };
+                // a tag under it may be a line's whose words the brace holds
+                return .{ .cond = .{ .cond = .{ .span = t.span(r.file), .kind = .{ .broken = null } }, .cond_span = t.span(r.file), .body = under_row.stmts } };
             };
             const braces = t.to(close + 1).span(r.file);
             if (isElse(t.text)) return .{ .cond = .{ .cond = .{ .span = t.span(r.file), .kind = .{ .boolean = true } }, .cond_span = braces, .body = try r.gated(under_row) } };
@@ -1163,7 +1184,7 @@ const Reader = struct {
         if (t.text.len > 0 and t.text[0] == '{') {
             const close = text_mod.matching(t.text, 0) orelse {
                 try r.report(l, "`{{` is not closed", .{});
-                const hole: ast.Expr = .{ .span = t.span(r.file), .kind = .broken };
+                const hole: ast.Expr = .{ .span = t.span(r.file), .kind = .{ .broken = null } };
                 return .{ .sticky = l.text.text[0] == '+', .cond = hole, .cond_span = hole.span, .text = &.{}, .body = under_row.stmts };
             };
             if (text_mod.colonIn(t.text[1..close]) == null) {
@@ -1186,13 +1207,16 @@ const Reader = struct {
         if (t.text.len > 0 and t.text[0] == '(') {
             const close = std.mem.findScalar(u8, t.text, ')') orelse {
                 try r.report(l, "`(` is not closed", .{});
-                const inside = t.from(1).trim();
-                try r.refuse(inside.to(brackets_mod.nameEnd(inside.text)).text);
+                try r.pass(l);
+                try r.refuseFirst(t.from(1).trim());
                 return r.broken(l, &.{}, under_row);
             };
             label = r.word(l, t.cut(1, close)) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.Invalid => null,
+                error.Invalid => none: {
+                    try r.refuseFirst(t.cut(1, close).trim());
+                    break :none null;
+                },
             };
             label_span = t.to(close + 1).span(r.file);
             t = t.from(close + 1).trim();
