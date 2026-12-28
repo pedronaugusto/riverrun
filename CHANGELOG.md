@@ -16,6 +16,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   names it.
 - `story.template.Error` has `BadMark`, which `story.template.validate` and `story.checkStrings` give; what
   `story.template.render` is given has a `mark` beside `value`, `branch` and `category`.
+- `syntax.ast.Stmt.kind` and `syntax.ast.Expr.kind` have `broken`, what the reader refused, which a `switch` that lists
+  them all names. A tree with one never comes without an error in the diagnostics.
+- `syntax.ast.File.refused` takes the place of `syntax.ast.File.unread_writes`: the names whose declaration was refused.
 
 ### Added
 
@@ -24,6 +27,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
   tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
   an error at its place. A translation is held to the line's marks.
+- Errors as the writer types: the reader keeps what it can of a row it refuses, with the rows under it, and the checker
+  goes on from there, so no mistake hides another and none is told again as what follows from it. `Manuscript.edit`
+  gives one page a new text and reads that page alone; `Manuscript.check` then checks the story again. `syntax.isName`
+  tells whether a text is a name, and `syntax.source.Diagnostics.addAll` joins two lists.
 - `how_many(carrying)`: how many values a set holds, an int in a condition, a sum or words.
 - Translations, as gettext PO files. `riverrun translate --to po/fr.po --locale fr FILE…` writes a language's file, an
   entry a line by its id with who speaks and what each place holds, and brings it up to date after an edit: a reworded

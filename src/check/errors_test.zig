@@ -1745,3 +1745,176 @@ test "a delivery is a tag of the key the host names, typed by its schema, and re
     try none.has(.err, 5, 7, "`(laughin)` is a delivery, and this game takes none: its vocabulary names no key for one (`Options.delivery`)");
     try expect.equal(@as(usize, 2), none.diags.list.items.len);
 }
+
+// A story half written: read and checked whatever the reader refused.
+fn checkHalf(story: []const u8, options: check.Options) !Outcome {
+    var o: Outcome = .{ .arena = .init(std.testing.allocator), .diags = .{} };
+    errdefer o.deinit();
+    const tree = try o.arena.allocator().create(syntax.ast.File);
+    tree.* = try syntax.parse(o.arena.allocator(), std.testing.allocator, &o.diags, 0, "a.river", story);
+    o.files = tree[0..1];
+    o.checked = try check.run(std.testing.allocator, &o.diags, tree[0..1], options);
+    return o;
+}
+
+test "a story half written is told every mistake once, each where it is, and none of what follows from one" {
+    var o = try checkHalf(
+        \\facts:
+        \\  coins: in
+        \\  met: bool
+        \\cast:
+        \\  ada  "Ada
+        \\== market
+        \\ADA: You have {coins} of them.
+        \\{ coins > }
+        \\  ADA: Rich } now.
+        \\[met = ]
+        \\* { met and } Pay.
+        \\  -> stal
+        \\* Leave.
+        \\  -> stall
+        \\== stall!
+        \\MUM: Hello.
+        \\{ 3 = coins }
+        \\  She waits.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    const want = [_]struct { line: u32, col: u32, message: []const u8 }{
+        .{ .line = 2, .col = 3, .message = "`in` is not a type: bool, int, text, `one of …`, `set of …` or `ref of kind`" },
+        .{ .line = 5, .col = 3, .message = "the name is not closed with `\"`" },
+        .{ .line = 8, .col = 3, .message = "an expression is missing here" },
+        .{ .line = 9, .col = 13, .message = "`}` has no `{` before it" },
+        .{ .line = 10, .col = 7, .message = "an expression is missing here" },
+        .{ .line = 11, .col = 5, .message = "an expression is missing here" },
+        .{ .line = 12, .col = 6, .message = "nothing is called `stal`: no section, part of this one, or label here" },
+        .{ .line = 15, .col = 1, .message = "a section is `== name`, its name letters, digits and `_`" },
+        .{ .line = 16, .col = 1, .message = "`MUM` is not a speaker: speakers come from `cast:` and `extras:`" },
+    };
+    for (want) |w| try o.has(.err, w.line, w.col, w.message);
+    try expect.equal(want.len, o.diags.list.items.len);
+}
+
+test "one mistake is one message, whatever stands on its row, under it and after it" {
+    const before = "facts:\n  met: bool   (game)\n  coins: int\n== a\n[coins = 1]\n";
+    const cases = [_]struct { text: []const u8, line: u32, col: u32, message: []const u8 }{
+        // a condition not closed gates what is under it still
+        .{ .text = "{ met\n  Go.\n-> end\n", .line = 6, .col = 1, .message = "`{` is not closed" },
+        .{ .text = "{ met: -> end\n", .line = 6, .col = 1, .message = "`{` is not closed" },
+        .{ .text = "* { met Go.\n  -> end\n", .line = 6, .col = 1, .message = "`{` is not closed" },
+        .{ .text = "{ met: -> end }\n-> end\n", .line = 6, .col = 1, .message = "a flow chosen by a condition is `{ condition: -> a | -> b }`" },
+        // the row may have been the way here or away: nothing is said of what follows it
+        .{ .text = "- (ask\n* Go.\n  -> end\n* Ask.\n  -> ask\n", .line = 6, .col = 1, .message = "`(` is not closed" },
+        .{ .text = "-> end\n  Go.\n", .line = 6, .col = 1, .message = "nothing can be indented under this line" },
+        .{ .text = "Go.\n  Now.\n-> end\n", .line = 7, .col = 3, .message = "only brackets can be indented under a line: its tags, and its effects, which happen when it is said" },
+        .{ .text = "{ met } [coins += 1]\n-> end\n", .line = 6, .col = 9, .message = "brackets stand on a row of their own, under what they belong to; `\\[` writes the mark" },
+        .{ .text = "* Go.\n    -> end\n  Now.\n-> end\n", .line = 8, .col = 3, .message = "this line's indentation matches nothing above it" },
+        .{ .text = "{ else }\n  Go.\n-> end\n", .line = 6, .col = 1, .message = "`{ else }` follows a `{ condition }` block, at its indentation" },
+        .{ .text = "* \n  -> end\n", .line = 6, .col = 1, .message = "a choice is the words the player picks: `* Go home.`" },
+        .{ .text = "->\n", .line = 6, .col = 1, .message = "`` is not a section to go to" },
+        .{ .text = "-> end\n= \n  -> end\n", .line = 7, .col = 1, .message = "a part is `= name`" },
+        .{ .text = "-> end\n== a\n-> end\n", .line = 7, .col = 4, .message = "the section `a` is declared twice: first at a.river:4:4" },
+        .{ .text = "You have {coins, and more.\n-> end\n", .line = 6, .col = 10, .message = "`{` is not closed" },
+        .{ .text = "{coins as one: pelt | pelts}.\n-> end\n", .line = 6, .col = 23, .message = "a branch of a selection is `label: words`: `one: pelt`, `feminine: she`" },
+    };
+    for (cases) |case| {
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        const text = try std.mem.concat(arena.allocator(), u8, &.{ before, case.text });
+        var o = try checkHalf(text, .{});
+        defer o.deinit();
+        o.only(.err, case.line, case.col, case.message) catch |e| {
+            std.debug.print("in: {s}\n", .{case.text});
+            return e;
+        };
+    }
+}
+
+test "a row refused hides neither what is wrong under it nor after it" {
+    var o = try checkHalf(
+        \\== a
+        \\{ met
+        \\  { met2 }
+        \\    MUM: Go.
+        \\-> nowhere
+        \\  [x = 1]
+        \\~ y = 1
+        \\Stay.
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 2, 1, "`{` is not closed");
+    try o.has(.err, 3, 5, "nothing is called `met2`: no fact or constant");
+    try o.has(.err, 4, 5, "`MUM` is not a speaker: speakers come from `cast:` and `extras:`");
+    try o.has(.err, 5, 1, "nothing can be indented under this line");
+    try o.has(.err, 5, 4, "nothing is called `nowhere`: no section, part of this one, or label here");
+    try o.has(.err, 6, 4, "nothing is called `x`: no fact");
+    try o.has(.err, 7, 1, "`~` is gone: an effect is written in brackets, `[y = 1]`");
+    try o.has(.err, 8, 1, "the scene `a` can run off its end after this row: end it with `-> end`, `<-` or a flow elsewhere");
+    try expect.equal(@as(usize, 8), o.diags.list.items.len);
+}
+
+test "every keystroke of a story reads and checks, and the whole of it is without a mistake" {
+    const story =
+        \\module harbour
+        \\facts:
+        \\  coins: int from 0 to 20
+        \\  mood: one of calm, angry
+        \\  met: bool   (game)
+        \\const:
+        \\  fee = 3
+        \\cast:
+        \\  ada  "Ada Lane"   keeps the ferry
+        \\extern:
+        \\  tide(int) -> bool
+        \\== quay
+        \\  [title "The quay"]
+        \\ADA (quietly): You have {coins as one: a coin | other: {coins} coins}. ^k1
+        \\  [coins += 1]
+        \\{ met and coins >= fee - 1 }
+        \\  {seq: Again. | {coins as one: Good. | other: No.}}
+        \\{ else }
+        \\  [mood = calm]
+        \\- (ask) * { tide(2) } Cross.
+        \\  -> ferry ->
+        \\  -> ask
+        \\* Wait.
+        \\{ met: -> end | -> over }
+        \\= over
+        \\  "Go," she says.
+        \\  -> end
+        \\== ferry
+        \\The rope.
+        \\<-
+    ;
+    const schema: check.Schema = .{ .keys = &.{.{ .name = "title", .on = .{ .section = true }, .value = .text }} };
+    for (0..story.len) |n| {
+        var o = try checkHalf(story[0..n], .{ .schema = &schema });
+        o.deinit();
+        // and with the letter at `n` missed
+        var without: [story.len]u8 = undefined;
+        @memcpy(without[0..n], story[0..n]);
+        @memcpy(without[n .. story.len - 1], story[n + 1 ..]);
+        var p = try checkHalf(without[0 .. story.len - 1], .{ .schema = &schema });
+        p.deinit();
+    }
+    var whole = try checkHalf(story, .{ .schema = &schema });
+    defer whole.deinit();
+    for (whole.diags.list.items) |d| std.debug.print("{d}:{d}: {s}\n", .{ whole.at(d).line, whole.at(d).col, d.message });
+    try expect.equal(@as(usize, 0), whole.diags.list.items.len);
+}
+
+test "any bytes read are checked, never crash" {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
+            var input: [512]u8 = undefined;
+            const bytes = shakedown.gen.mutated(case.source, &input, &.{
+                "facts:\n  met: bool\n== a\n{ met }\n  Go.\n{ else }\n  -> b\n* { met } Stay.\n  -> a\n== b\n-> end\n",
+                "cast:\n  mum  \"Mum\"\n== q (pool 2)\n= one   when { seen(q) > 1 }   MUM: Go {seq: a | b}. ^k\n  [x += 1]\n= two\n  -> q ->\n",
+                "== a\n- (x) * Go.\n  -> x\n{ x: -> b | <- }\n== a\n== \n= \n  [b = 1]\n~ x\n->> y\n",
+            });
+            var o = try checkHalf(bytes, .{});
+            o.deinit();
+        }
+    }.one, .{});
+}

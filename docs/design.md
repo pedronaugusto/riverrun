@@ -469,7 +469,7 @@ functions; the compiler is built for the machine doing the building, with the vo
 1. **Read** each file: a hand-written recursive-descent parser into a tree that keeps every byte (each row's
    indentation, words, id, comment, spaces and line ending, so the tree prints the file back byte for byte), every
    node and diagnostic carrying the range of bytes it is about; the compiler, the checker and the tools read that
-   one tree. A fuzz target for each parser, and properties that the tree prints back and its ranges nest.
+   one tree. What it cannot read it says once and keeps as a hole ("A story half written", below). A fuzz target for each parser, and properties that the tree prints back and its ranges nest.
 2. **Resolve** against one index of every file's declarations: speakers, facts, constants, externs, sections, labels
    and modules.
 3. **Check**, reporting every error, not the first:
@@ -491,8 +491,8 @@ functions; the compiler is built for the machine doing the building, with the vo
      colon: `Ada: …`, `ADA:No space`) is a warning naming the form a line takes;
    - no choice whose condition can never hold, where that is decidable: from constants, enumerations, and the
      least and most of ints ("Counting");
-   - `(game)` facts never set by the story, and a story fact nothing sets (a fact an effect the reader refused would
-     have written counts as set, so the refusal is said once);
+   - `(game)` facts never set by the story, and a story fact nothing sets (an effect whose value could not be read
+     sets its fact still, so the refusal is said once);
    - tags against the host's schema, so a typo fails with a file and a line;
    - text width against the host's limit, measured by xenoglyph;
    - line ids unique; a release build refuses a line without one.
@@ -511,6 +511,39 @@ meets it is written, never as an error with no place.
 *Protects:* translations, recorded voices and model characters keyed on a line and surviving a typo fix.
 
 Built: all of it, `addStory` included.
+
+### A story half written
+
+An editor asks what is wrong at every keystroke, of a text that at most keystrokes is half a word. Three things have
+to hold: a mistake hides no other, a mistake is said once and not again as what follows from it, and the answer
+comes at once.
+
+**The tree has holes.** What the reader cannot read it reports and keeps, as a hole in the smallest thing it is part
+of, and reads on:
+
+- an expression keeps what stands before the mistake (`{ coins > }` still asks for `coins`) and has a hole for the
+  rest, a call not closed being all hole; the checker finds no type in a hole and says nothing of it;
+- a line's words go on past a stray `}` or a `[` not closed, and stop only at a `{` not closed, since what it holds
+  cannot be told from what follows it;
+- a row that is no statement keeps the rows under it, and they are checked where they stand. After it, and nowhere
+  else, nothing is said of a way that runs off or of a row nothing reaches, since the row may have been the way;
+- a heading whose name is not one heads its section all the same: its rows are checked, and nothing goes to it.
+
+**A refused declaration is a name known.** Its name is kept without what it declares, and nothing is said where it is
+used: a fact whose type is half typed is one mistake, not one at every line that reads it. A flow to a name so kept
+goes somewhere unknown, so nothing is then called unreached.
+
+**What is said once:** one problem to an expression, a bracket and a declaration, the first in it. Everything else is
+said for every one there is. A story with a hole is never compiled.
+
+**One page is read again, and the story checked again.** `Manuscript.edit` takes a page's new text, reads that page
+alone, keeps every other page's tree, and drops what the last check found; `check` then checks the whole story, since
+a name changed on one page is used on any. Both are linear in what they read. There is no finer cache: what a
+declaration touches is known only by looking at every use of it, which is what checking is.
+
+`river.syntax.parse` alone gives one file's own mistakes, for a text with no story around it.
+
+Built: all of it. It is a call a program makes; an editor's own side, a language server or a plugin, is not here.
 
 ## The program
 

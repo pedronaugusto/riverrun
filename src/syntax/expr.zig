@@ -26,15 +26,16 @@ const source = @import("source.zig");
 
 pub const max_depth = 32;
 
-pub const Error = error{ OutOfMemory, Invalid };
+pub const Error = error{OutOfMemory};
 
-/// Reads `words`, of file `file`, into an expression in `arena`. A problem is reported to `diags` and returns
-/// `error.Invalid`. Each node's span is the range it is written in, an operator's from its left side to its right.
+/// Reads `words`, of file `file`, into an expression in `arena`. The first problem is reported to `diags`, and what
+/// is left from there on is a hole, `.broken`, in the expression before it. Each node's span is the range it is written
+/// in, an operator's from its left side to its right.
 pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, words: source.Placed) Error!*const ast.Expr {
     var p: Parser = .{ .arena = arena, .gpa = gpa, .diags = diags, .file = file, .text = words.text, .at = words.at };
     const e = try p.orExpr(0);
     p.space();
-    if (p.i != p.text.len) return p.fail("unexpected `{s}` after the expression", .{p.text[p.i..]});
+    if (p.i != p.text.len) _ = try p.fail("unexpected `{s}` after the expression", .{p.text[p.i..]});
     return e;
 }
 
@@ -47,6 +48,8 @@ const Parser = struct {
     /// Where `text` starts in its file.
     at: u32,
     i: usize = 0,
+    /// A problem was reported: what is left is not read, and nothing more is said of it.
+    failed: bool = false,
 
     // Where the parser stands in the file.
     fn here(p: *const Parser) u32 {
@@ -54,11 +57,18 @@ const Parser = struct {
     }
 
     // A problem with what is left, from where the parser stands; with nothing left, with what was written.
-    fn fail(p: *Parser, comptime fmt: []const u8, args: anytype) Error {
+    fn fail(p: *Parser, comptime fmt: []const u8, args: anytype) Error!*const ast.Expr {
         const end = p.at + @as(u32, @intCast(p.text.len)); // safe: as `here`
-        const start = if (p.here() < end) p.here() else p.at;
-        try p.diags.add(p.gpa, .{ .file = p.file, .start = start, .end = end }, .err, fmt, args);
-        return error.Invalid;
+        return p.failAt(.{ .file = p.file, .start = if (p.here() < end) p.here() else p.at, .end = end }, fmt, args);
+    }
+
+    // A problem at `span`: the hole that stands for all that is left.
+    fn failAt(p: *Parser, span: source.Span, comptime fmt: []const u8, args: anytype) Error!*const ast.Expr {
+        if (!p.failed) try p.diags.add(p.gpa, span, .err, fmt, args);
+        p.failed = true;
+        const start = p.here();
+        p.i = p.text.len;
+        return p.node(start, .broken);
     }
 
     fn space(p: *Parser) void {
@@ -88,10 +98,9 @@ const Parser = struct {
     }
 
     // A chain past `max_depth`, reported from where it begins to the end of what was written.
-    fn tooLong(p: *Parser, start: u32, comptime links: []const u8) Error {
+    fn tooLong(p: *Parser, start: u32, comptime links: []const u8) Error!*const ast.Expr {
         const end = p.at + @as(u32, @intCast(p.text.len)); // safe: as `here`
-        try p.diags.add(p.gpa, .{ .file = p.file, .start = start, .end = end }, .err, "this chain is longer than an expression holds: " ++ links ++ " join at most {d} links in one chain", .{max_depth});
-        return error.Invalid;
+        return p.failAt(.{ .file = p.file, .start = start, .end = end }, "this chain is longer than an expression holds: " ++ links ++ " join at most {d} links in one chain", .{max_depth});
     }
 
     // `depth` is how many parentheses, calls and `not`s what is read stands in.
@@ -155,15 +164,14 @@ const Parser = struct {
     }
 
     // `*`, `/` or `%` where a sum would go on: the boundary of what a story computes.
-    fn formula(p: *Parser) Error {
+    fn formula(p: *Parser) Error!*const ast.Expr {
         const at = p.here();
         const what = switch (p.text[p.i]) {
             '*' => "`*` multiplies",
             '/' => "`/` divides",
             else => "`%` takes a remainder",
         };
-        try p.diags.add(p.gpa, .{ .file = p.file, .start = at, .end = at + 1 }, .err, "{s}, and a formula is the game's: a story adds and subtracts, and asks the game by name, through a query in `extern:`", .{what});
-        return error.Invalid;
+        return p.failAt(.{ .file = p.file, .start = at, .end = at + 1 }, "{s}, and a formula is the game's: a story adds and subtracts, and asks the game by name, through a query in `extern:`", .{what});
     }
 
     fn eat(p: *Parser, s: []const u8) bool {
@@ -181,7 +189,7 @@ const Parser = struct {
         if (c == '(') {
             p.i += 1;
             const e = try p.orExpr(depth + 1);
-            if (!p.eat(")")) return p.fail("`(` is not closed", .{});
+            if (!p.eat(")")) _ = try p.fail("`(` is not closed", .{});
             return e;
         }
         if (c == '"') {
@@ -236,14 +244,12 @@ pub fn isWord(c: u8) bool {
 
 // ---------------------------------------------------------------- tests
 
+// The expression `text` is, or none where a problem was reported.
 fn testParse(text: []const u8) !struct { arena: std.heap.ArenaAllocator, diags: source.Diagnostics, expr: ?*const ast.Expr } {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     var diags: source.Diagnostics = .{};
-    const e = parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = text, .at = 0 }) catch |err| switch (err) {
-        error.Invalid => null,
-        else => return err,
-    };
-    return .{ .arena = arena, .diags = diags, .expr = e };
+    const e = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = text, .at = 0 });
+    return .{ .arena = arena, .diags = diags, .expr = if (diags.list.items.len == 0) e else null };
 }
 
 test "conditions bind as they read: not, then has and =, then and, then or" {
@@ -265,6 +271,21 @@ test "a broken expression is reported where it breaks" {
     defer r.diags.deinit(std.testing.allocator);
     try std.testing.expect(r.expr == null);
     try expect.equal(@as(usize, 1), r.diags.errors());
+}
+
+test "what stands before a mistake is kept, a hole after it, and the mistake said once" {
+    const gpa = std.testing.allocator;
+    for ([_][]const u8{ "coins > ", "coins > * and (", "coins > )" }) |words| {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        var diags: source.Diagnostics = .{};
+        defer diags.deinit(gpa);
+        const e = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = words, .at = 0 });
+        try expect.equal(ast.Expr.Op.gt, e.kind.binary.op);
+        try std.testing.expectEqualStrings("coins", e.kind.binary.lhs.kind.name);
+        try std.testing.expect(e.kind.binary.rhs.kind == .broken);
+        try expect.equal(@as(usize, 1), diags.list.items.len);
+    }
 }
 
 test "a letter no name holds is named whole" {
@@ -411,10 +432,7 @@ test "any bytes are read or refused, never crash" {
             defer arena.deinit();
             var diags: source.Diagnostics = .{};
             defer diags.deinit(std.testing.allocator);
-            _ = parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = bytes, .at = 0 }) catch |err| switch (err) {
-                error.OutOfMemory => return err,
-                else => {},
-            };
+            _ = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = bytes, .at = 0 });
         }
     }.one, .{});
 }

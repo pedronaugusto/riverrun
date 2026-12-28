@@ -199,7 +199,10 @@ fn constant(c: *Checker, module: sym.ModuleId, k: *const ast.Const) Error!void {
         .int => |n| .{ .{ .int = n }, .int },
         .string => |s| .{ .{ .text = s }, .text },
         .boolean => |b| .{ .{ .boolean = b }, .boolean },
-        else => return c.err(k.value.span, "a constant is a number, text in quotes, or true or false", .{}),
+        else => {
+            try c.err(k.value.span, "a constant is a number, text in quotes, or true or false", .{});
+            return c.refuse(k.name.text);
+        },
     };
     const id = sym.idOf(sym.ConstId, c.consts.items.len);
     if (c.consts.items.len == sym.limits.ids) return c.err(k.name.span, "the story has more constants than {d}", .{sym.limits.ids});
@@ -316,15 +319,18 @@ fn enumeration(c: *Checker, listed: []const ast.Name, span: Span) Error!sym.Enum
 
 fn section(c: *Checker, file: syntax.FileId, s: *const ast.Section) Error!void {
     const module = c.moduleOf(file);
-    if (std.mem.eql(u8, s.name.text, "end")) return c.err(s.name.span, "`end` is where `-> end` goes: no section can be called it", .{});
+    const reserved = std.mem.eql(u8, s.name.text, "end");
+    if (reserved) try c.err(s.name.span, "`end` is where `-> end` goes: no section can be called it", .{});
     if (c.sections.items.len == sym.limits.ids) return c.err(s.name.span, "the story has more sections than {d}", .{sym.limits.ids});
     const id = sym.idOf(sym.SectionId, c.sections.items.len);
-    const slot = try c.section_names.map.getOrPut(c.arena, .{ .module = module, .name = s.name.text });
-    if (slot.found_existing) {
-        const first = c.section(slot.value_ptr.*).node.name.span;
-        return c.err(s.name.span, "the section `{s}` is declared twice: first at {f}", .{ s.name.text, c.place(first) });
+    // one named as another is, or as nothing can be, is checked as any section, and nothing goes to it
+    if (syntax.isName(s.name.text) and !reserved) {
+        const slot = try c.section_names.map.getOrPut(c.arena, .{ .module = module, .name = s.name.text });
+        if (slot.found_existing) {
+            const first = c.section(slot.value_ptr.*).node.name.span;
+            try c.err(s.name.span, "the section `{s}` is declared twice: first at {f}", .{ s.name.text, c.place(first) });
+        } else slot.value_ptr.* = id;
     }
-    slot.value_ptr.* = id;
     try c.sections.append(c.arena, .{
         .name = s.name.text,
         .module = module,
@@ -346,12 +352,16 @@ fn section(c: *Checker, file: syntax.FileId, s: *const ast.Section) Error!void {
     defer part_names.deinit(c.gpa);
     for (subsections, parts, 0..) |*sub, *p, i| {
         const first = try part_names.getOrPut(c.gpa, sub.name.text);
-        if (first.found_existing) {
+        if (first.found_existing and !syntax.isName(sub.name.text)) {
+            // the reader said that it is no name
+        } else if (first.found_existing) {
             try c.err(sub.name.span, "the part `{s}` is declared twice in `{s}`: first at {f}", .{ sub.name.text, s.name.text, c.place(first.value_ptr.*) });
         } else first.value_ptr.* = sub.name.span;
         const index: u16 = @intCast(i); // safe: at most limits.ids parts are kept
         p.* = .{ .name = sub.name.text, .node = sub, .labels = &.{}, .visit = try c.visit(.{ .part = .{ .section = id, .index = index } }, sub.name.span) };
         p.labels = try labels(c, id, index, sub.body);
+        // nothing can go to a second of a name, or to one with none
+        p.reached = first.found_existing or !syntax.isName(sub.name.text);
     }
     c.section(id).parts = parts;
     try shape(c, s);
@@ -385,14 +395,14 @@ fn kindOf(c: *Checker, s: *const ast.Section) Error!sym.Section.Kind {
 fn shape(c: *Checker, s: *const ast.Section) Error!void {
     switch (s.kind) {
         .pool => |n| {
-            if (s.body.len > 0) try c.err(s.body[0].span, "a pool holds only its candidates, each `= name when {{ … }}`", .{});
+            if (s.body.len > 0 and s.body[0].kind != .broken) try c.err(s.body[0].span, "a pool holds only its candidates, each `= name when {{ … }}`", .{});
             if (n == 0) try c.err(s.name.span, "a pool gives at least one line", .{});
             if (n > sym.limits.pick) {
                 try c.err(s.name.span, "the pool `{s}` gives {d}, more at once than a compiled story holds ({d})", .{ s.name.text, n, sym.limits.pick });
             } else if (s.subsections.len < n) try c.err(s.name.span, "the pool `{s}` gives {d}, but has {d} candidates", .{ s.name.text, n, s.subsections.len });
         },
         .rules => {
-            if (s.body.len > 0) try c.err(s.body[0].span, "a rules section holds only its rules, each `= name when {{ … }}`", .{});
+            if (s.body.len > 0 and s.body[0].kind != .broken) try c.err(s.body[0].span, "a rules section holds only its rules, each `= name when {{ … }}`", .{});
             // a migration may run unconditionally, once, when an older save loads
             for (s.subsections) |sub| if (sub.when == null and !hasTag(sub.tags, schema_file.migrate_key)) {
                 try c.err(sub.name.span, "the rule `{s}` needs its condition: `= {s} when {{ … }}`, its effects under it", .{ sub.name.text, sub.name.text });
@@ -432,6 +442,7 @@ fn collect(c: *Checker, s: sym.SectionId, part: ?u16, body: []const ast.Stmt, ou
             try collect(c, s, part, k.body, out);
             try collect(c, s, part, k.otherwise, out);
         },
+        .broken => |b| try collect(c, s, part, b.body, out),
         else => {},
     };
 }

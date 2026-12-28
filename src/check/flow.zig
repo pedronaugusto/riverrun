@@ -51,6 +51,10 @@ pub fn resolve(c: *Checker, scope: exprs.Scope, f: *const ast.Flow) Error!void {
 
 fn go(c: *Checker, scope: exprs.Scope, n: *const ast.Name, how: enum { jump, call }) Error!void {
     const t = find(c, scope, n.text) orelse {
+        if (try c.wasRefused(n.text)) {
+            c.astray = true;
+            return;
+        }
         return c.err(n.span, "nothing is called `{s}`: no section, part of this one, or label here", .{n.text});
     };
     switch (t) {
@@ -94,6 +98,8 @@ pub fn run(c: *Checker) Error!void {
     const between: Between = try .init(c);
     for (0..c.sections.items.len) |i| try ends(c, &between, sym.idOf(sym.SectionId, i));
     try reach(c, &between);
+    // where a way that was refused led is not known, so what nothing seems to come to is not said
+    if (c.astray) return;
     var it = c.returns.iterator();
     while (it.next()) |r| {
         const s = c.section(r.key_ptr.*);
@@ -287,6 +293,7 @@ const Graph = struct {
     fn targetsOf(g: *const Graph, s: *const ast.Stmt, local: bool, out: *std.bit_set.Dynamic) void {
         switch (s.kind) {
             .line, .effect => {},
+            .broken => |b| for (b.body) |*x| g.targetsOf(x, local, out),
             .flow => |*f| g.target(f, local, out),
             .flow_if => |*f| {
                 g.target(&f.then, local, out);
@@ -393,6 +400,13 @@ const Ways = struct {
                 if (w.g.labelAt(s)) |l| w.from.set(w.g.entryOfLabel(l));
                 if (!w.reached()) try w.add(w.g.c.row(s.span));
             };
+            // the row may have been a way here, or away
+            if (s.kind == .broken and !s.kind.broken.passes()) {
+                w.quiet = true;
+                try w.stmt(s);
+                i += 1;
+                continue;
+            }
             if (!w.reached()) {
                 if (!w.unreached and !w.g.first) try w.g.c.warn(s.span, "nothing reaches this: the story always goes elsewhere before it", .{});
                 w.unreached = true;
@@ -462,6 +476,24 @@ const Ways = struct {
                 if (g.then) |then| try w.stmt(then);
             },
             .choice => try w.point(&.{s}),
+            // after it the flow may be anywhere it was before it, and may not be here at all
+            .broken => |b| {
+                if (b.passes()) return w.only(c.row(s.span));
+                const from = try w.from.clone(c.arena);
+                var rest = b.body;
+                while (rest.len > 0) {
+                    // what follows a flow on it stands under that row, or was to
+                    const n = for (rest, 1..) |*x, k| {
+                        if (x.kind == .flow or x.kind == .flow_if) break k;
+                    } else rest.len;
+                    w.quiet = true;
+                    try w.body(rest[0..n]);
+                    rest = rest[n..];
+                }
+                w.ends.clearRetainingCapacity();
+                w.quiet = true;
+                w.from.setUnion(from);
+            },
         }
     }
 
@@ -520,6 +552,13 @@ fn closable(c: *const Checker, ch: *const ast.Choice) bool {
     return verdict(c, &k) != .yes;
 }
 
+// Whether the section at `i` is the one its name finds.
+fn isNamed(c: *const Checker, i: usize) bool {
+    const s = &c.sections.items[i];
+    const found = c.section_names.map.get(.{ .module = s.module, .name = s.name }) orelse return false;
+    return found.raw() == i;
+}
+
 fn reach(c: *Checker, between: *const Between) Error!void {
     const n = c.sections.items.len;
     if (n == 0) return;
@@ -528,6 +567,10 @@ fn reach(c: *Checker, between: *const Between) Error!void {
     if (c.options.entries.len > 0) {
         for (c.options.entries) |name| {
             const id = c.sectionNamed(sym.root, name) orelse {
+                if (try c.wasRefused(name)) {
+                    c.astray = true;
+                    continue;
+                }
                 try c.err(.none, "the game starts the story at `{s}`, and the story has no such section", .{name});
                 continue;
             };
@@ -543,8 +586,9 @@ fn reach(c: *Checker, between: *const Between) Error!void {
     }
     // a registered kind's section is run by its package (a calendar, a quest), so it is an entry by its kind
     for (c.sections.items, 0..) |s, i| if (s.kind == .other) try c.entries.append(c.arena, sym.idOf(sym.SectionId, i));
-    // rules are reached by what they react to, never by a flow
-    for (c.sections.items, 0..) |s, i| if (s.kind == .rules) {
+    // rules are reached by what they react to, never by a flow, and nothing can go to a second section of a name, or
+    // to one with none, which was refused for it
+    for (c.sections.items, 0..) |s, i| if (s.kind == .rules or !isNamed(c, i)) {
         reached.set(i);
         try queue.append(c.arena, sym.idOf(sym.SectionId, i));
     };
@@ -564,7 +608,7 @@ fn reach(c: *Checker, between: *const Between) Error!void {
             try queue.append(c.arena, to);
         }
     }
-    for (c.sections.items, 0..) |s, i| if (!reached.isSet(i)) {
+    for (c.sections.items, 0..) |s, i| if (!reached.isSet(i) and !c.astray) {
         try c.err(s.node.name.span, "nothing reaches `{s}` from where the story starts", .{s.name});
     };
 }

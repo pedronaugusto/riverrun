@@ -56,7 +56,7 @@ pub fn value(c: *Checker, scope: Scope, e: *const ast.Expr, want: sym.Type) Erro
 
 // A name as `scope` sees it in the expression namespace: what its section declares within it first (`stage` for
 // `quest.stage`), then its module's names and the root's.
-fn lookup(c: *const Checker, scope: Scope, n: []const u8) ?sym.Named {
+pub fn lookup(c: *const Checker, scope: Scope, n: []const u8) ?sym.Named {
     const s = &c.sections.items[scope.section.raw()];
     if (s.declares) {
         var buf: [256]u8 = undefined;
@@ -98,6 +98,7 @@ fn infer(c: *Checker, scope: Scope, e: *const ast.Expr, hint: ?sym.Type) Error!?
         },
         .string => return record(c, e, .text, null),
         .boolean => return record(c, e, .boolean, null),
+        .broken => return null,
         .name => |n| return name(c, scope, e, n, hint),
         .call => |*call| return calls(c, scope, e, call),
         .not => |inner| {
@@ -161,7 +162,7 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
     };
     if (enumOf(hint)) |en| {
         try c.err(e.span, "`{s}` is not one of {s}", .{ n, try c.valueList(en) });
-    } else try c.err(e.span, "nothing is called `{s}`: no fact or constant", .{n});
+    } else if (!try c.wasRefused(n)) try c.err(e.span, "nothing is called `{s}`: no fact or constant", .{n});
     return null;
 }
 
@@ -194,7 +195,7 @@ fn calls(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) E
 /// The query or action a call names, its arguments checked against its parameters.
 pub fn externOf(c: *Checker, scope: Scope, call: *const ast.Call) Error!?sym.ExternId {
     const named = lookup(c, scope, call.name.text) orelse {
-        try c.err(call.name.span, "nothing is called `{s}`: no query or action", .{call.name.text});
+        if (!try c.wasRefused(call.name.text)) try c.err(call.name.span, "nothing is called `{s}`: no query or action", .{call.name.text});
         return null;
     };
     if (named != .external) {
@@ -320,7 +321,7 @@ fn keyFits(c: *Checker, scope: Scope, fact: *const ast.Name, key: ?*const ast.Ex
 
 fn factArg(c: *Checker, scope: Scope, arg: *const ast.Expr) Error!?sym.FactId {
     const named = lookup(c, scope, arg.kind.name) orelse {
-        try c.err(arg.span, "nothing is called `{s}`: no fact", .{arg.kind.name});
+        if (!try c.wasRefused(arg.kind.name)) try c.err(arg.span, "nothing is called `{s}`: no fact", .{arg.kind.name});
         return null;
     };
     if (named != .fact) {
@@ -405,7 +406,7 @@ fn builtinArg(c: *Checker, scope: Scope, arg: *const ast.Expr, want: Checker.Bui
         },
         // a name that is not a fact
     }
-    if (want == .int_fact or want == .fact) try c.err(arg.span, "nothing is called `{s}`: no fact", .{n});
+    if ((want == .int_fact or want == .fact) and !try c.wasRefused(n)) try c.err(arg.span, "nothing is called `{s}`: no fact", .{n});
     return null;
 }
 
@@ -428,7 +429,7 @@ fn binary(c: *Checker, scope: Scope, e: *const ast.Expr, op: ast.Expr.Op, lhs: *
         },
         .eq, .ne => {
             // a value's name means nothing alone: type the other side first
-            const swap = bare(c, scope, lhs) and !bare(c, scope, rhs);
+            const swap = try bare(c, scope, lhs) and !try bare(c, scope, rhs);
             const first, const second = if (swap) .{ rhs, lhs } else .{ lhs, rhs };
             const a = try infer(c, scope, first, null) orelse return null;
             const b = try infer(c, scope, second, a) orelse return null;
@@ -482,11 +483,12 @@ fn isSum(e: *const ast.Expr) bool {
     return e.kind == .binary and (e.kind.binary.op == .add or e.kind.binary.op == .sub);
 }
 
-// A name or a number that means something only once the wanted type is known.
-fn bare(c: *const Checker, scope: Scope, e: *const ast.Expr) bool {
+// A name or a number that means something only once the wanted type is known; one whose declaration was refused is
+// a fact or a constant, its type unknown.
+fn bare(c: *Checker, scope: Scope, e: *const ast.Expr) Error!bool {
     return switch (e.kind) {
         .int => true,
-        .name => |n| lookup(c, scope, n) == null,
+        .name => |n| lookup(c, scope, n) == null and !try c.wasRefused(n),
         else => false,
     };
 }
@@ -549,6 +551,7 @@ fn change(c: *Checker, scope: Scope, ch: *const ast.Change, op: []const u8) Erro
     const amount = &ch.amount;
     switch (t) {
         .set_of => |en| {
+            if (amount.kind == .broken) return;
             const item: ?u16 = switch (amount.kind) {
                 .name => |it| c.valueOf(en, it) orelse return c.err(amount.span, "`{s}` is not in `{s}`: {s}", .{ it, ch.fact.text, try c.valueList(en) }),
                 .int => |n| numbered(c, en, n),
@@ -568,7 +571,7 @@ fn change(c: *Checker, scope: Scope, ch: *const ast.Change, op: []const u8) Erro
 // The fact an effect writes, if the story may write it.
 fn settable(c: *Checker, scope: Scope, n: *const ast.Name) Error!?sym.FactId {
     const named = lookup(c, scope, n.text) orelse {
-        try c.err(n.span, "nothing is called `{s}`: no fact", .{n.text});
+        if (!try c.wasRefused(n.text)) try c.err(n.span, "nothing is called `{s}`: no fact", .{n.text});
         return null;
     };
     const id = switch (named) {
@@ -602,7 +605,10 @@ pub fn text(c: *Checker, scope: Scope, t: ast.Text) Error!void {
     for (t) |*piece| switch (piece.kind) {
         .literal, .mark => {},
         .value => |*e| {
-            if (e.kind != .name and e.kind != .call and !isSum(e)) return c.err(e.span, "`{{…}}` says a fact, a constant, a query's answer or a sum of ints", .{});
+            if (e.kind != .name and e.kind != .call and e.kind != .broken and !isSum(e)) {
+                try c.err(e.span, "`{{…}}` says a fact, a constant, a query's answer or a sum of ints", .{});
+                continue;
+            }
             const typ = try infer(c, scope, e, null) orelse continue;
             if (typ == .set_of) try c.err(e.span, "a set cannot be said", .{});
             if (typ == .ref) try c.err(e.span, "a thing is said through a query the game answers, such as `{{name(…)}}`", .{});
@@ -651,6 +657,11 @@ fn labels(c: *Checker, branches: []const ast.Branch, allowed: []const []const u8
     var other = false;
     for (branches, 0..) |b, i| {
         const l = b.label.text;
+        // one the reader refused for having none: which it was to be is not known
+        if (l.len == 0) {
+            other = true;
+            continue;
+        }
         other = other or std.mem.eql(u8, l, "other");
         if (!within(allowed, l)) try c.err(b.label.span, "`{s}` is not one of {s}", .{ l, try std.mem.join(c.arena, ", ", allowed) });
         for (branches[0..i]) |before| if (std.mem.eql(u8, before.label.text, l)) {

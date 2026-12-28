@@ -79,6 +79,17 @@ run-time error is placed at the effect or condition that met it; the exit status
 for an input the script did not give, 4 stopped on a run-time error, 1 when the story does not check or a row
 cannot be taken. `riverrun <command> --help` says the rest; the design's "The program" says it all.
 
+An editor asks after every keystroke. `riverrun-tools`' `Manuscript` takes a page's new text, half a word at its end or
+not, and gives every mistake in the story with its place, none hiding another:
+
+```
+var m: Manuscript = try .read(gpa, &.{.{ .path = "main.river", .text = text }});
+try m.check(options);
+try m.edit(0, typed); // that page is read again, and no other
+try m.check(options); // the whole story, since a name on one page is used on any
+for (m.diags.list.items) |d| show(m.files[d.span.file].place(d.span), d.message);
+```
+
 ## Scope
 
 riverrun owns story: content, flow, facts and tags. It owns no time, rendering, input or mechanic, reads no file

@@ -24,12 +24,14 @@ pub const max_nesting = 8;
 /// The most marks open at once in a run of words: as many as the string table's templates hold open.
 pub const max_marks = 16;
 
-/// Reads `words`, of file `file`, into its pieces, each placed where it is written.
+/// Reads `words`, of file `file`, into its pieces, each placed where it is written. A problem is reported to `diags`
+/// and read past: a stray mark as the byte it is, braces not closed or nested too deep as a value that is `.broken`,
+/// to the end of the words.
 pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, words: source.Placed) Error!ast.Text {
     const text = words.text;
     if (tooDeep(text)) |at| {
         try diags.add(gpa, words.cut(at, at + 1).span(file), .err, "braces nest deeper than {d} here", .{max_nesting});
-        return error.Invalid;
+        return arena.dupe(ast.Piece, &.{hole(words.span(file))});
     }
     var pieces: std.ArrayList(ast.Piece) = .empty;
     var lit: std.ArrayList(u8) = .empty;
@@ -46,11 +48,9 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
         }
         if (c == '}') {
             try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`}}` has no `{{` before it", .{});
-            return error.Invalid;
         }
         if (c == '#' and (i == 0 or text[i - 1] == ' ') and (i + 1 == text.len or text[i + 1] == ' ')) {
             try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`#` tags are gone: write `[key value]` on a row under the line, or `\\#` for the mark", .{});
-            return error.Invalid;
         }
         const bracket = if (c == '[') brackets.close(text[i..]) else null;
         if (c == '[' and bracket == null) {
@@ -72,13 +72,16 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
             i += 1;
             continue;
         }
-        const close = matching(text, i) orelse {
-            try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`{{` is not closed", .{});
-            return error.Invalid;
-        };
         if (lit.items.len > 0) {
             try pieces.append(arena, .{ .span = words.cut(run, i).span(file), .kind = .{ .literal = try lit.toOwnedSlice(arena) } });
         }
+        const close = matching(text, i) orelse {
+            try diags.add(gpa, words.cut(i, i + 1).span(file), .err, "`{{` is not closed", .{});
+            try pieces.append(arena, hole(words.from(i).span(file)));
+            // what would end a mark may be among them
+            open.len = 0;
+            break;
+        };
         try pieces.append(arena, .{ .span = words.cut(i, close + 1).span(file), .kind = try braced(arena, gpa, diags, file, words.cut(i + 1, close)) });
         i = close + 1;
         run = i;
@@ -86,6 +89,11 @@ pub fn parse(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Di
     if (lit.items.len > 0) try pieces.append(arena, .{ .span = words.cut(run, text.len).span(file), .kind = .{ .literal = try lit.toOwnedSlice(arena) } });
     try open.finish(gpa, diags);
     return pieces.toOwnedSlice(arena);
+}
+
+// Words that could not be read, as a value nothing is known of.
+fn hole(span: source.Span) ast.Piece {
+    return .{ .span = span, .kind = .{ .value = .{ .span = span, .kind = .broken } } };
 }
 
 // The marks a run of words has opened and not ended.
@@ -134,7 +142,7 @@ fn braced(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagn
         .as => |k| selected(arena, gpa, diags, file, inner, k),
         .arrow => |k| {
             try diags.add(gpa, inner.cut(k, k + 2).span(file), .err, "a selection is `{{n as one: … | other: …}}`: `as`, not `->`", .{});
-            return error.Invalid;
+            return selected(arena, gpa, diags, file, inner, k);
         },
     };
     if (colonIn(inner.text)) |colon| {
@@ -183,7 +191,7 @@ fn selectionAt(inner: []const u8) ?Selection {
     return null;
 }
 
-// `operand as label: words | label: words`
+// `operand as label: words | label: words`, its `as` at `at`; an `->` in its place, already refused, is as long.
 fn selected(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, inner: source.Placed, at: usize) Error!ast.Piece.Kind {
     const operand = try expr.parse(arena, gpa, diags, file, inner.to(at).trim());
     var branches: std.ArrayList(ast.Branch) = .empty;
@@ -198,19 +206,13 @@ fn selected(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Dia
 // `label: words`
 fn branch(arena: std.mem.Allocator, gpa: std.mem.Allocator, diags: *source.Diagnostics, file: source.FileId, raw: source.Placed) Error!ast.Branch {
     const whole = raw.trim();
-    const colon = std.mem.findScalar(u8, whole.text, ':') orelse {
-        try diags.add(gpa, whole.span(file), .err, "a branch of a selection is `label: words`: `one: pelt`, `feminine: she`", .{});
-        return error.Invalid;
-    };
-    const label = whole.to(colon).trim();
-    if (label.text.len == 0) {
-        try diags.add(gpa, whole.span(file), .err, "a branch of a selection is `label: words`: `one: pelt`, `feminine: she`", .{});
-        return error.Invalid;
-    }
+    const colon = std.mem.findScalar(u8, whole.text, ':');
+    const label = whole.to(colon orelse 0).trim();
+    if (label.text.len == 0) try diags.add(gpa, whole.span(file), .err, "a branch of a selection is `label: words`: `one: pelt`, `feminine: she`", .{});
     return .{
         .span = whole.span(file),
         .label = .{ .text = label.text, .span = label.span(file) },
-        .text = try parse(arena, gpa, diags, file, whole.from(colon + 1).trim()),
+        .text = try parse(arena, gpa, diags, file, whole.from(if (colon) |k| k + 1 else 0).trim()),
     };
 }
 
@@ -342,7 +344,7 @@ test "braces nest as deep as a template's branches, and one past is refused wher
     defer diags.deinit(gpa);
     var deep: std.ArrayList(u8) = .empty;
     for (0..100_000) |_| try deep.appendSlice(arena.allocator(), "{seq: a | ");
-    try expect.failure(error.Invalid, parse(arena.allocator(), gpa, &diags, 0, .{ .text = deep.items, .at = 0 }));
+    _ = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = deep.items, .at = 0 });
     try expect.equal(source.Span{ .file = 0, .start = 10 * max_nesting, .end = 10 * max_nesting + 1 }, diags.list.items[0].span);
     _ = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "{seq: {seq: {seq: a | b} | c} | \\{ d}", .at = 0 });
     try expect.equal(@as(usize, 1), diags.list.items.len);
@@ -463,8 +465,35 @@ test "an unclosed brace is reported" {
     defer arena.deinit();
     var diags: source.Diagnostics = .{};
     defer diags.deinit(std.testing.allocator);
-    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "She {waits", .at = 0 }));
+    _ = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "She {waits", .at = 0 });
     try expect.equal(@as(usize, 1), diags.errors());
+}
+
+test "words go on past a mistake, each one said" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var diags: source.Diagnostics = .{};
+    defer diags.deinit(gpa);
+    const t = try parse(arena.allocator(), gpa, &diags, 0, .{ .text = "A } b, [c {met: {x * 2} | {y}}. {n -> : one | other: two} [w]{end", .at = 0 });
+    const want = [_]struct { at: u32, say: []const u8 }{
+        .{ .at = 2, .say = "`}` has no" },
+        .{ .at = 7, .say = "`[` is not closed" },
+        .{ .at = 19, .say = "`*` multiplies" },
+        .{ .at = 35, .say = "a selection is" },
+        .{ .at = 38, .say = "a branch of a selection" },
+        .{ .at = 61, .say = "`{` is not closed" },
+    };
+    try expect.equal(want.len, diags.list.items.len);
+    for (want, diags.list.items) |w, d| {
+        try expect.equal(w.at, d.span.start);
+        try std.testing.expect(std.mem.startsWith(u8, d.message, w.say));
+    }
+    // the words and the values that could be read are there
+    try std.testing.expectEqualStrings("A } b, [c ", t[0].kind.literal);
+    try std.testing.expectEqualStrings("y", t[1].kind.choose.otherwise[0].kind.value.kind.name);
+    try std.testing.expectEqualStrings("two", t[3].kind.select.branches[1].text[0].kind.literal);
+    try std.testing.expect(t[t.len - 1].kind.value.kind == .broken);
 }
 
 test "any bytes are read or refused, never crash" {
@@ -477,10 +506,7 @@ test "any bytes are read or refused, never crash" {
             defer arena.deinit();
             var diags: source.Diagnostics = .{};
             defer diags.deinit(std.testing.allocator);
-            _ = parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = bytes, .at = 0 }) catch |err| switch (err) {
-                error.OutOfMemory => return err,
-                else => {},
-            };
+            _ = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = bytes, .at = 0 });
         }
     }.one, .{});
 }
@@ -492,10 +518,10 @@ test "the marks a writer escapes are words, and the first syntax's are refused" 
     defer diags.deinit(std.testing.allocator);
     const t = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "\\[sic\\] \\{x\\} Room \\# 4 \\^k1", .at = 0 });
     try std.testing.expectEqualStrings("[sic] {x} Room # 4 ^k1", t[0].kind.literal);
-    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Go.   # pause 0.3", .at = 0 }));
+    _ = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "Go.   # pause 0.3", .at = 0 });
     try std.testing.expectEqualStrings("`#` tags are gone: write `[key value]` on a row under the line, or `\\#` for the mark", diags.list.items[0].message);
     try expect.equal(source.Span{ .file = 0, .start = 6, .end = 7 }, diags.list.items[0].span);
-    try expect.failure(error.Invalid, parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "{n -> one: a | other: b}", .at = 0 }));
+    _ = try parse(arena.allocator(), std.testing.allocator, &diags, 0, .{ .text = "{n -> one: a | other: b}", .at = 0 });
     try std.testing.expectEqualStrings("a selection is `{n as one: … | other: …}`: `as`, not `->`", diags.list.items[1].message);
     try expect.equal(source.Span{ .file = 0, .start = 3, .end = 5 }, diags.list.items[1].span);
     // `#` that no tag could start is a word

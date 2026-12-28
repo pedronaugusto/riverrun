@@ -132,6 +132,7 @@ const Walk = struct {
                 try w.stmts(c.otherwise);
             },
             .gather => |g| if (g.then) |then| try w.stmt(then),
+            .broken => |b| try w.stmts(b.body),
             .effect, .flow, .flow_if => {},
         }
     }

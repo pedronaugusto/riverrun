@@ -119,6 +119,17 @@ pub const Diagnostics = struct {
         try d.list.append(gpa, .{ .span = span, .severity = severity, .message = message });
     }
 
+    /// Adds what `other` holds after what is here, as if each had been added here.
+    pub fn addAll(d: *Diagnostics, gpa: std.mem.Allocator, other: *const Diagnostics) error{OutOfMemory}!void {
+        var listed: usize = 0;
+        for (other.list.items) |item| {
+            try d.add(gpa, item.span, item.severity, "{s}", .{item.message});
+            listed += @intFromBool(item.severity == .err);
+        }
+        d.dropped += other.dropped;
+        d.refusals += other.refusals - listed;
+    }
+
     /// How many errors were found, listed or not: a story with one is refused, however much else is wrong with it.
     pub fn errors(d: *const Diagnostics) usize {
         return d.refusals;
@@ -133,6 +144,23 @@ test "diagnostics are collected, and counted by severity" {
     try d.add(gpa, .{ .file = 0, .start = 9, .end = 12 }, .warning, "nothing sets {s}", .{"met"});
     try expect.equal(@as(usize, 1), d.errors());
     try std.testing.expectEqualStrings("unknown speaker MUM", d.list.items[0].message);
+}
+
+test "one list added to another holds both, and counts what neither lists" {
+    const gpa = std.testing.allocator;
+    const at: Span = .{ .file = 0, .start = 0, .end = 1 };
+    var first: Diagnostics = .{};
+    defer first.deinit(gpa);
+    try first.add(gpa, at, .warning, "a warning", .{});
+    var second: Diagnostics = .{};
+    defer second.deinit(gpa);
+    for (0..max_diagnostics + 2) |i| try second.add(gpa, at, .err, "error {d}", .{i});
+    try first.addAll(gpa, &second);
+    try expect.equal(@as(usize, max_diagnostics + 2), first.errors());
+    try expect.equal(@as(usize, max_diagnostics), first.list.items.len);
+    // the two the second had not listed, and the warning an error took the place of
+    try expect.equal(@as(usize, 3), first.dropped);
+    try std.testing.expectEqualStrings("error 0", first.list.items[0].message);
 }
 
 test "an error past the most that are listed is counted, and listed in a warning's place while there is one" {

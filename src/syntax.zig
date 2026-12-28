@@ -5,6 +5,8 @@
 pub const source = @import("syntax/source.zig");
 pub const ast = @import("syntax/ast.zig");
 pub const parse = @import("syntax/parse.zig").parseFile;
+/// Whether `text` is a name: letters, digits and `_`.
+pub const isName = @import("syntax/parse.zig").isName;
 /// A file's tree as text: byte for byte the file it was read from, when it read without a problem.
 pub const print = @import("syntax/print.zig").print;
 

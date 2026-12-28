@@ -21,13 +21,38 @@ pub const Page = struct { path: []const u8, text: []const u8 };
 pub const max_files = std.math.maxInt(syntax.FileId) + 1;
 
 gpa: std.mem.Allocator,
-/// Holds the pages' text and their trees.
+/// Holds the pages' paths, and what is read beside them.
 arena: *std.heap.ArenaAllocator,
 diags: syntax.Diagnostics = .{},
 /// Each page's tree, in the order given: a diagnostic's `span.file` is its place here.
 files: []const ast.File,
+/// The pages' own trees, which `files` begins with.
+trees: []ast.File,
+/// What each page is read into, by its place in `trees`.
+held: []Held,
 /// What the checker resolved, once `check` has run.
 checked: ?river.check.Checked = null,
+
+/// A page as it was read: its text and its tree in an arena of its own, and what the reader said of it.
+const Held = struct {
+    arena: std.heap.ArenaAllocator,
+    said: syntax.Diagnostics,
+
+    // Reads `text`, copied, into `tree`, which is written only when the page is held.
+    fn read(gpa: std.mem.Allocator, file: syntax.FileId, path: []const u8, text: []const u8, tree: *ast.File) error{OutOfMemory}!Held {
+        var h: Held = .{ .arena = .init(gpa), .said = .{} };
+        errdefer h.deinit(gpa);
+        const a = h.arena.allocator();
+        tree.* = try syntax.parse(a, gpa, &h.said, file, path, try a.dupe(u8, text));
+        return h;
+    }
+
+    fn deinit(h: *Held, gpa: std.mem.Allocator) void {
+        h.said.deinit(gpa);
+        h.arena.deinit();
+        h.* = undefined;
+    }
+};
 
 /// Reads each page, copied, to its tree; what the reader refuses is in `diags`.
 pub fn read(gpa: std.mem.Allocator, pages: []const Page) error{ OutOfMemory, TooManyFiles }!Manuscript {
@@ -38,20 +63,46 @@ pub fn read(gpa: std.mem.Allocator, pages: []const Page) error{ OutOfMemory, Too
         arena.deinit();
         gpa.destroy(arena);
     }
-    var m: Manuscript = .{ .gpa = gpa, .arena = arena, .files = &.{} };
-    errdefer m.diags.deinit(gpa);
     const a = arena.allocator();
-    const files = try a.alloc(ast.File, pages.len);
-    for (pages, files, 0..) |p, *f, i| {
-        f.* = try syntax.parse(a, gpa, &m.diags, @intCast(i), try a.dupe(u8, p.path), try a.dupe(u8, p.text)); // safe: at most max_files
+    const trees = try a.alloc(ast.File, pages.len);
+    const held = try a.alloc(Held, pages.len);
+    var n: usize = 0;
+    errdefer for (held[0..n]) |*h| h.deinit(gpa);
+    while (n < pages.len) : (n += 1) {
+        held[n] = try .read(gpa, @intCast(n), try a.dupe(u8, pages[n].path), pages[n].text, &trees[n]); // safe: at most max_files
     }
-    m.files = files;
-    return m;
+    var diags: syntax.Diagnostics = .{};
+    errdefer diags.deinit(gpa);
+    for (held) |*h| try diags.addAll(gpa, &h.said);
+    return .{ .gpa = gpa, .arena = arena, .diags = diags, .files = trees, .trees = trees, .held = held };
+}
+
+/// Gives the page at `file` a new text and reads it, the others kept as they were read. What `check`, `compile` and
+/// `translation` found before is dropped, with a language's file read beside the pages: `diags` holds what the reader
+/// says of the pages, and `check` says the rest. Out of memory, the manuscript is as it was.
+pub fn edit(m: *Manuscript, file: syntax.FileId, text: []const u8) error{OutOfMemory}!void {
+    aegis.assert.invariant(file < m.trees.len, "a page is edited by its place among the pages read");
+    var tree: ast.File = undefined;
+    var page: Held = try .read(m.gpa, file, m.trees[file].path, text, &tree);
+    errdefer page.deinit(m.gpa);
+    var diags: syntax.Diagnostics = .{};
+    errdefer diags.deinit(m.gpa);
+    for (m.held, 0..) |*h, i| try diags.addAll(m.gpa, if (i == file) &page.said else &h.said);
+    // nothing fails from here on; what was checked points into the page's old tree, so it goes first
+    if (m.checked) |*c| c.deinit();
+    m.checked = null;
+    m.diags.deinit(m.gpa);
+    m.diags = diags;
+    m.held[file].deinit(m.gpa);
+    m.held[file] = page;
+    m.trees[file] = tree;
+    m.files = m.trees;
 }
 
 pub fn deinit(m: *Manuscript) void {
     if (m.checked) |*c| c.deinit();
     m.diags.deinit(m.gpa);
+    for (m.held) |*h| h.deinit(m.gpa);
     m.arena.deinit();
     m.gpa.destroy(m.arena);
     m.* = undefined;
@@ -63,9 +114,9 @@ pub fn errors(m: *const Manuscript) usize {
 }
 
 /// Checks the story against a vocabulary's options, as a game's build does: every file together, every problem
-/// reported.
+/// reported. Once for the pages as they are; after an `edit`, again.
 pub fn check(m: *Manuscript, options: river.check.Options) error{OutOfMemory}!void {
-    aegis.assert.invariant(m.checked == null, "a manuscript is checked once");
+    aegis.assert.invariant(m.checked == null, "a manuscript is checked once, and again after an edit");
     m.checked = try river.check.run(m.gpa, &m.diags, m.files, options);
 }
 
@@ -138,6 +189,58 @@ test "a story is read, checked and compiled as one, and refused with every reaso
         try std.testing.expect(out == null);
         try std.testing.expect(m.errors() > 0);
     }
+}
+
+test "a page edited is read alone, and the story checked again is what one read afresh is" {
+    const gpa = std.testing.allocator;
+    const a_page = "== a\n[coins = 1]\n-> b\n";
+    const texts = [_][]const u8{
+        "facts:\n  coins: in\n== b\n{coins} left, } and\n-> end\n",
+        "facts:\n  coins: int\n== c\n-> end\n",
+        "",
+        "facts:\n  coins: int\n== b\nYou have {coins} left.\n-> end\n",
+    };
+    var m: Manuscript = try .read(gpa, &.{ .{ .path = "a.river", .text = a_page }, .{ .path = "b.river", .text = "== b\n-> a }\n" } });
+    defer m.deinit();
+    try m.check(.{});
+    for (texts) |text| {
+        const kept = m.files[0].sections.ptr;
+        try m.edit(1, text);
+        try std.testing.expect(m.checked == null);
+        try expect.equal(kept, m.files[0].sections.ptr);
+        try m.check(.{});
+        var fresh: Manuscript = try .read(gpa, &.{ .{ .path = "a.river", .text = a_page }, .{ .path = "b.river", .text = text } });
+        defer fresh.deinit();
+        try fresh.check(.{});
+        try expect.equal(fresh.diags.list.items.len, m.diags.list.items.len);
+        try expect.equal(fresh.errors(), m.errors());
+        for (fresh.diags.list.items, m.diags.list.items) |w, g| {
+            try expect.equal(w.span, g.span);
+            try std.testing.expectEqualStrings(w.message, g.message);
+        }
+    }
+    // the last is whole, and compiles
+    try expect.equal(@as(usize, 0), m.errors());
+    var out = (try m.compile(&.{})).?;
+    out.deinit(gpa);
+}
+
+test "an edit with no memory leaves the pages as they were" {
+    const pages = [_]Page{ .{ .path = "a.river", .text = "== a\n-> b\n-> c }\n" }, .{ .path = "b.river", .text = "== b\n-> end\n" } };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, struct {
+        fn one(gpa: std.mem.Allocator) !void {
+            var m: Manuscript = try .read(gpa, &pages);
+            defer m.deinit();
+            const said = m.errors();
+            m.edit(1, "== b\n{ x > }\n") catch |e| {
+                try std.testing.expectEqualStrings("b", m.files[1].sections[0].name.text);
+                try expect.equal(said, m.errors());
+                return e;
+            };
+            try expect.equal(said + 1, m.errors());
+            try m.check(.{});
+        }
+    }.one, .{});
 }
 
 test "a language's file is read as the story's next, placed as a page is, and brought up to date" {

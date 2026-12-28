@@ -65,6 +65,7 @@ fn cond(c: *Compiler, out: *Terms, e: *const ast.Expr) Error!void {
 fn val(c: *Compiler, out: *Terms, e: *const ast.Expr) Error!void {
     switch (e.kind) {
         .name, .int => try named(c, out, e),
+        .broken => unreachable, // unreachable: a story with an error is never compiled
         .string => |s| try out.append(c.arena, .of(.text, try c.b.literal(s))),
         .boolean => |b| try out.append(c.arena, .of(if (b) .true else .false, 0)),
         .call => |*call| try calls(c, out, e, call),

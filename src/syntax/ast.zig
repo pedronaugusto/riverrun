@@ -28,10 +28,10 @@ pub const File = struct {
     module: ?Name = null,
     decls: []const Decl,
     sections: []const Section,
-    /// The facts written by effects the reader refused for their values (`[owes += price * 2]`): the checker counts
-    /// them as set, so a refused effect is said once, not again as a fact nothing sets.
+    /// The names of what the file declares or goes to and the reader refused (`coins: in`): the checker says nothing
+    /// where one is used, so a refusal is said once, not again at every use.
     /// Names alone, not nodes of the tree: no place of their own beside the refusal's.
-    unread_writes: []const []const u8 = &.{},
+    refused: []const []const u8 = &.{},
 
     /// The row `span` begins on, from where it begins to the end of the row's words, never past `span`: where what is
     /// about a statement itself is placed, not what stands under it (a choice's row, not its body).
@@ -221,6 +221,7 @@ pub const Stamp = struct { span: Span, family: Name, keys: []const Name };
 
 pub const Section = struct {
     span: Span,
+    /// As written; where that is no name, which the reader said, nothing goes to the section.
     name: Name,
     kind: Kind,
     /// The parentheses the kind is written in: `(pool 2)`; none for a scene written without one.
@@ -293,7 +294,24 @@ pub const Stmt = struct {
         flow: Flow,
         /// `{ condition: -> a | -> b }`: a flow chosen by a condition.
         flow_if: FlowIf,
+        /// A row the reader refused, and said why.
+        broken: Broken,
     },
+};
+
+/// What could be read of a row the reader refused.
+pub const Broken = struct {
+    /// What stands on the row and under it.
+    body: []const Stmt = &.{},
+    /// Whether the row may have led somewhere: it holds a `->`.
+    leads: bool = false,
+    /// The fact it writes, where it was an effect and names one: the fact is not also said to be one nothing sets.
+    writes: ?Name = null,
+
+    /// Whether the flow goes on past the row, whatever it was to be: it holds nothing and leads nowhere.
+    pub fn passes(b: *const Broken) bool {
+        return b.body.len == 0 and !b.leads;
+    }
 };
 
 pub const Line = struct {
@@ -355,6 +373,7 @@ pub const Mark = struct {
     };
 };
 
+/// A branch of a selection, `one: pelt`; its label is empty where the reader refused it for having none.
 pub const Branch = struct { span: Span, label: Name, text: Text };
 
 pub const Alternatives = enum {
@@ -454,6 +473,8 @@ pub const Expr = struct {
         call: Call,
         not: *const Expr,
         binary: struct { op: Op, lhs: *const Expr, rhs: *const Expr },
+        /// What the reader refused, and said why: it has no type, and nothing more is said of it.
+        broken,
     },
 
     /// `add` and `sub` are an int's `+` and `-`; the rest compare or join conditions.

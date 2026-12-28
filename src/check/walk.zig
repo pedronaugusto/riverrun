@@ -37,7 +37,10 @@ fn section(c: *Checker, id: sym.SectionId) Error!void {
     const s = c.section(id).*;
     try tags.check(c, s.module, id, null, s.node.tags, .section);
     const module = c.module_names.items[s.module.raw()];
-    const name = if (module.len == 0) s.name else try c.arena.print("{s}.{s}", .{ module, s.name });
+    const whole = if (module.len == 0) s.name else try c.arena.print("{s}.{s}", .{ module, s.name });
+    // a second section of a name, or one with none, has lines of its own: their ids are not the first one's
+    const first = c.section_names.map.get(.{ .module = s.module, .name = s.name });
+    const name = if (first != null and first.?.eql(id)) whole else try c.arena.print("{s}#{d}", .{ whole, id.raw() });
     var unit: Unit = .{
         .scope = .{ .module = s.module, .section = id, .part = null },
         .path = .{ .section = name, .part = null, .ordinal = 0 },
@@ -60,7 +63,7 @@ fn section(c: *Checker, id: sym.SectionId) Error!void {
                 } else try c.warn(w.span, "the candidate `{s}` can never be picked: its condition can never hold", .{p.name});
             }
         }
-        if (s.kind == .rules) for (p.node.body) |st| if (st.kind != .effect) {
+        if (s.kind == .rules) for (p.node.body) |st| if (st.kind != .effect and st.kind != .broken) {
             try c.err(st.span, "a rule's body is its effects, `[…]`: a rule says nothing and goes nowhere", .{});
         };
         try body(c, &unit, p.node.body);
@@ -90,6 +93,13 @@ fn stmt(c: *Checker, u: *Unit, s: *const ast.Stmt) Error!void {
             try flow.resolve(c, u.scope, &f.then);
             try flow.resolve(c, u.scope, &f.otherwise);
         },
+        .broken => |b| {
+            c.astray = c.astray or b.leads;
+            if (b.writes) |n| if (exprs.lookup(c, u.scope, n.text)) |named| if (named == .fact) {
+                c.facts.items[named.fact.raw()].set = true;
+            };
+            try body(c, u, b.body);
+        },
     }
 }
 
@@ -100,7 +110,7 @@ fn line(c: *Checker, u: *Unit, s: *const ast.Stmt, l: *const ast.Line) Error!voi
         key = k;
         if (c.speaker_names.find(u.scope.module, k)) |id| {
             try c.names.put(c.arena, who, .{ .speaker = id });
-        } else try c.err(who.span, "`{s}` is not a speaker: speakers come from `cast:` and `extras:`", .{who.text});
+        } else if (!try c.wasRefused(k)) try c.err(who.span, "`{s}` is not a speaker: speakers come from `cast:` and `extras:`", .{who.text});
     }
     if (l.speaker == null) try lookalike(c, u, l);
     try exprs.text(c, u.scope, l.text);

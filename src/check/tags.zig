@@ -158,7 +158,7 @@ fn values(c: *Checker, where: Where, tag: *const ast.Tag, key: *const Schema.Key
         .values_of => |fact| try valueOf(c, module, tag, key, fact, i),
         .section => {
             const to = c.sectionNamed(module, v) orelse {
-                try c.err(tag.at(i), "`{s}` names a section: nothing is called `{s}`", .{ key.name, v });
+                if (!try c.wasRefused(v)) try c.err(tag.at(i), "`{s}` names a section: nothing is called `{s}`", .{ key.name, v });
                 continue;
             };
             try sections.append(c.arena, to);

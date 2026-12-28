@@ -77,6 +77,7 @@ fn stmt(c: *Compiler, s: *const ast.Stmt, after: Next) Error!Next {
             .otherwise = try flow(c, &f.otherwise, after),
         } } }),
         .choice => return try choices(c, &.{s}, after),
+        .broken => unreachable, // unreachable: a story with an error is never compiled
     }
 }
 

@@ -193,6 +193,20 @@ pub fn isKey(c: *const Checker, name: []const u8) bool {
     return false;
 }
 
+/// Keeps `name` as one whose declaration was refused, with the reason said.
+pub fn refuse(c: *Checker, name: []const u8) Error!void {
+    try c.refused.put(c.arena, try c.lower(name), {});
+}
+
+/// Whether `name`, or a module's under its own name, is one whose declaration was refused and said to be: nothing more
+/// is said where it is used.
+pub fn wasRefused(c: *Checker, name: []const u8) Error!bool {
+    if (c.refused.count() == 0) return false;
+    const low = try c.lower(name);
+    if (c.refused.contains(low)) return true;
+    return if (std.mem.findScalarLast(u8, low, '.')) |dot| c.refused.contains(low[dot + 1 ..]) else false;
+}
+
 /// Whether `name`, as `module` sees it, is an action: an extern with no answer, or one marked `(action)`.
 pub fn isAction(c: *const Checker, module: sym.ModuleId, name: []const u8) bool {
     const named = c.valueNamed(module, name) orelse return false;
@@ -262,6 +276,10 @@ text_tags: std.AutoHashMapUnmanaged(*const ast.Tag, void) = .empty,
 line_ids: std.StringHashMapUnmanaged(Span) = .empty,
 /// Where a section first returns with `<-`, for the warning when nothing calls it.
 returns: std.AutoHashMapUnmanaged(sym.SectionId, Span) = .empty,
+/// The names whose declaration was refused, the reader's (`File.refused`) and the checker's own, in lower case.
+refused: std.StringHashMapUnmanaged(void) = .empty,
+/// A row that was refused, or a flow to a name that was, may lead somewhere: what nothing comes to is not known.
+astray: bool = false,
 
 pub fn err(c: *Checker, span: Span, comptime fmt: []const u8, args: anytype) Error!void {
     try c.diags.add(c.gpa, span, .err, fmt, args);
