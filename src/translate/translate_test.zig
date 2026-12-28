@@ -9,7 +9,6 @@ const syntax = @import("../syntax.zig");
 const check = @import("../check.zig");
 const compile = @import("../compile.zig");
 const translate = @import("../translate.zig");
-const testing = @import("../compile/testing.zig");
 const story = @import("riverrun").story;
 const facts = @import("riverrun").facts;
 const run = @import("riverrun").run;

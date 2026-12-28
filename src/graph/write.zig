@@ -4,7 +4,7 @@
 //! character that means something to it as that form writes a character.
 
 const std = @import("std");
-const graph = @import("../graph.zig");
+const graph = @import("build.zig");
 
 const Writer = std.Io.Writer;
 const Graph = graph.Graph;
@@ -137,7 +137,7 @@ fn ends(g: *const Graph) bool {
 }
 
 fn labelled(e: graph.Edge) bool {
-    return e.how == .tag or e.conditional or (e.choice orelse "").len > 0;
+    return e.how == .tag or e.conditional or if (e.choice) |c| c.len > 0 else false;
 }
 
 fn label(w: *Writer, e: graph.Edge, comptime words: fn (*Writer, []const u8) Writer.Error!void) Writer.Error!void {
