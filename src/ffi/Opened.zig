@@ -46,6 +46,8 @@ const Handed = struct {
     arena: std.heap.ArenaAllocator,
     /// What the step asks and `apply` has not done, in the session's arena for the flow.
     owed: []const facts.Effect = &.{},
+    /// The one effect an action's step is, which `owed` is then.
+    action: [1]facts.Effect = undefined,
     /// The flow is as a save left it: what the line it holds asks was handed to no one here.
     loaded: bool = false,
 };
@@ -289,20 +291,18 @@ pub fn next(o: *Opened, flow: u32) Error!types.Step {
     h.owed = &.{};
     h.loaded = false;
     const step = try o.session.next(id);
-    const out = try o.layout(h).step(step);
+    // before it is laid out: the flow has taken the step, so what it asks is owed though memory runs out for the
+    // host's copy of it
     h.owed = switch (step) {
         .line => |l| l.effects,
         .effects => |list| list,
-        .action => |a| try one(o.session.flowAt(id), a.call),
+        .action => |a| blk: {
+            h.action = .{.{ .call = a.call }};
+            break :blk &h.action;
+        },
         .choices, .end => &.{},
     };
-    return out;
-}
-
-// The one effect an action's step is, in the flow's arena.
-fn one(flow: anytype, call: facts.Call) Error![]const facts.Effect {
-    const f = try flow;
-    return f.arena.allocator().dupe(facts.Effect, &.{.{ .call = call }});
+    return o.layout(h).step(step);
 }
 
 pub fn held(o: *Opened, flow: u32) Error!types.Step {

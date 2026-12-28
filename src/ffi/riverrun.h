@@ -5,8 +5,10 @@
  *
  * Memory. What a function hands out is the story's, valid until the time said
  * beside it, and is never freed by the caller. What a function is given is the
- * caller's, and is copied before the function returns. Texts are UTF-8 with a
- * length and no ending zero.
+ * caller's, and is copied before the function returns; the functions given to
+ * riverrun_open, and each `user` handed back to them, are the caller's to keep
+ * until riverrun_close has returned. Texts are UTF-8 with a length and no
+ * ending zero.
  *
  * Failure. A function that can fail returns a riverrun_status, RIVERRUN_OK
  * (0) for none, and then leaves what it was to fill as it was. None stops the
@@ -16,7 +18,14 @@
  *
  * Calling back. While the story asks a query, its facts may be read; while it
  * has an action performed, they may be set too. Any other call into it then
- * is RIVERRUN_BUSY.
+ * is RIVERRUN_BUSY, and riverrun_close does nothing. A plural's or a gender's
+ * function is asked as a query is.
+ *
+ * What cannot be checked, and is the caller's to keep: that a pointer has as
+ * many bytes, or items, as the length beside it says; that a story is one
+ * riverrun_open gave and riverrun_close has not ended; that the allocator's two
+ * functions call nothing here; and that nothing is read past the time it is
+ * valid for.
  */
 #ifndef RIVERRUN_H
 #define RIVERRUN_H
@@ -250,7 +259,8 @@ enum {
     RIVERRUN_ACTION = 4 /* one effect, whose outcome the flow waits for */
 };
 
-/* A step. What its kind does not use is zero. Valid until the flow's next step, start, stop or riverrun_held. */
+/* A step. What its kind does not use is zero. Valid until the next call, for its flow, of riverrun_next,
+ * riverrun_start, riverrun_stop or riverrun_held, whatever that returns, or of riverrun_load_flows. */
 typedef struct riverrun_step {
     uint32_t kind;
     /* A line: its number and the id it was written with, where it is written, who speaks and what is said. */
@@ -302,6 +312,10 @@ riverrun_status riverrun_words(riverrun_story *story, riverrun_bytes words);
 
 /* Begins `flow` at a section, `market` or `market.stall`, ending what it was telling. */
 riverrun_status riverrun_start(riverrun_story *story, uint32_t flow, riverrun_text section);
+
+/* What the flow has next. What the step before asked and riverrun_apply was not called for is let go: it is never
+ * done. A failure leaves the flow where it was, but for RIVERRUN_OUT_OF_MEMORY, which may come once the step is taken:
+ * riverrun_held then gives the line, riverrun_offer_again the choices, and riverrun_apply does what was asked. */
 riverrun_status riverrun_next(riverrun_story *story, uint32_t flow, riverrun_step *out);
 
 /* The line the flow holds, handed over again as it was worded, and in the words now in use: after riverrun_load_flows
@@ -343,7 +357,7 @@ riverrun_status riverrun_scope(const riverrun_story *story, riverrun_text name, 
 riverrun_status riverrun_item(const riverrun_story *story, uint32_t fact, riverrun_text name, uint32_t *out);
 riverrun_status riverrun_item_name(const riverrun_story *story, uint32_t fact, uint32_t item, riverrun_text *out);
 
-/* A text in the value is valid until the fact is set again. */
+/* A text in the value is valid until the fact is set again, by any call that sets facts or by a save loaded. */
 riverrun_status riverrun_get(const riverrun_story *story, uint32_t fact, riverrun_value *out);
 riverrun_status riverrun_set(riverrun_story *story, uint32_t fact, const riverrun_value *value);
 

@@ -192,6 +192,31 @@ test "an outcome the host gives itself is what apply would have given" {
     try expect.equal(types.StepKind.effects, (try o.next(0)).kind);
 }
 
+test "a line memory ran out for is still held, and what it asks still to be applied" {
+    var i: usize = 0;
+    while (true) : (i += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+        const gpa = failing.allocator();
+        var tolls: Tolls = .{};
+        const externs = tolls.externs();
+        const o = try opened(&gpa, &externs);
+        defer o.close();
+        try o.start(0, .of("landing"));
+        failing.fail_index = failing.alloc_index + i;
+        const said = o.next(0);
+        failing.fail_index = std.math.maxInt(usize);
+        const whole = if (said) |_| true else |e| blk: {
+            try expect.equal(@as(Opened.Error, error.OutOfMemory), e);
+            break :blk false;
+        };
+        // the step was taken, or the flow is where it was
+        if (!whole and (try o.held(0)).kind == .end) try expect.equal(types.StepKind.line, (try o.next(0)).kind);
+        try o.apply(0);
+        try expect.equal(@as(i64, 1), o.memory.get(o.story.factNamed("crossings").?).int);
+        if (whole) return;
+    }
+}
+
 test "an action a rule performs that fails keeps no other effect from being applied" {
     const gpa = std.testing.allocator;
     var tolls: Tolls = .{};
