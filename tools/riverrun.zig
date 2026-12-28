@@ -319,7 +319,7 @@ fn translations(init: std.process.Init, w: *std.Io.Writer, m: *tools.Manuscript,
     var len: usize = 0;
     var refused = false;
     defer if (refused) for (out[0..len]) |t| init.gpa.free(t);
-    errdefer for (out[0..len]) |t| init.gpa.free(t);
+    errdefer refused = true;
     for (paths) |path| {
         const text = try readPage(init, w, path) orelse {
             refused = true;
