@@ -119,13 +119,17 @@
   };
   const asked = (asks) => {
     const form = make("form");
-    const label = make("label", "", "The game decides: " + asks.what);
-    label.lang = "en";
-    label.htmlFor = "outcome";
-    form.append(label);
-    if (asks.values.length > 0 && asks.kind !== "set_of") {
+    const several = asks.values.length > 0 && asks.kind !== "set_of";
+    const what = make(several ? "p" : "label", "", "The game decides: " + asks.what);
+    what.lang = "en";
+    form.append(what);
+    if (several) {
+      what.id = "asked";
+      form.setAttribute("role", "group");
+      form.setAttribute("aria-labelledby", "asked");
       for (const v of asks.values) form.append(button(v, v));
     } else {
+      what.htmlFor = "outcome";
       const input = make("input");
       input.id = "outcome";
       input.autocomplete = "off";
@@ -153,7 +157,11 @@
     for (const event of screen.told) {
       if (event.is === "line") section.append(line(event));
       if (event.is === "news") section.append(make("p", "news", event.name));
-      if (event.is === "stopped") section.append(make("p", "stopped", "The story stopped: " + event.name + "."));
+      if (event.is === "stopped") {
+        const p = make("p", "stopped", "The story stopped: " + event.name + ".");
+        p.lang = "en";
+        section.append(p);
+      }
     }
     if (screen.waits === "choice") section.append(offered(screen.choices));
     if (screen.asks) section.append(asked(screen.asks));
@@ -233,7 +241,8 @@
     });
   });
   document.addEventListener("keydown", (e) => {
-    if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+    // a key held down answers once
+    if (e.repeat || !/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
     const b = main.querySelector("section:last-child .choices li:nth-child(" + e.key + ") > button");
     if (b && !b.disabled) b.click();
   });

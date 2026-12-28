@@ -17,7 +17,9 @@ const gpa = std.heap.wasm_allocator;
 var given: []u8 = &.{};
 /// The story's bytes, which the teller reads as long as it lasts.
 var held: []u8 = &.{};
-var teller: ?tools.page.Teller = null;
+/// Only while `telling`.
+var teller: tools.page.Teller = undefined;
+var telling = false;
 var said: std.Io.Writer.Allocating = .init(gpa);
 
 /// A place for `len` bytes; 0 where there is no memory for them.
@@ -31,25 +33,22 @@ export fn room(len: usize) usize {
 
 /// Begins the story whose graph, words and start `room` was given, one after another, over whatever was told.
 export fn begin(graph: usize, words: usize, seed: u32) u32 {
-    if (teller) |*t| t.deinit();
-    teller = null;
+    if (telling) teller.deinit();
+    telling = false;
     gpa.free(held);
     held = given;
     given = &.{};
     // the page's own script gives the lengths of what it wrote there
     const start = held[graph + words ..];
-    teller = @as(tools.page.Teller, undefined);
-    teller.?.init(gpa, held[0..graph], held[graph..][0..words], start, seed, joined) catch |e| {
-        teller = null;
-        return failed(e);
-    };
-    return tell(teller.?.screen());
+    teller.init(gpa, held[0..graph], held[graph..][0..words], start, seed, joined) catch |e| return failed(e);
+    telling = true;
+    return tell(teller.screen());
 }
 
-/// Takes the row `room` was given.
+/// Takes the row `room` was given; 0 too where no story was begun.
 export fn take() u32 {
-    const t = if (teller) |*t| t else return 0;
-    return tell(t.take(given));
+    if (!telling) return 0;
+    return tell(teller.take(given));
 }
 
 export fn told() usize {
