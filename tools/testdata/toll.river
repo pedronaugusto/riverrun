@@ -1,0 +1,32 @@
+// A story told from C: a line with all a line can have, choices, effects alone, an action with an outcome, a rule.
+cast:
+  ada "Ada"
+facts (world):
+  coins: int from 0 to 9   (game)
+  weather: one of rain, fog   (game)
+  carrying: set of lantern, rope
+  crossings: int
+  paid: bool
+  name: text   (game)
+extern:
+  owes(int) -> bool
+  pay(int) -> bool (action)
+  ring(text)
+== landing
+  [mood quiet]
+ADA: Evening, {name}. The [wave 2]river[/wave] is up. ^k1
+    [mood tired]
+    [crossings += 1]
+* Pay {coins}. ^k2
+  [paid = pay(2)]
+  { paid } ADA: Mind the step. ^k3
+  [ring(name)] [carrying += lantern]
+  -> far_bank
+* { owes(3) } Owe. ^k4
+  -> end
+== far_bank
+{ weather = fog } Fog. ^k5
+-> end
+== toll_house (rules)
+= lit   when { carrying has lantern }
+  [crossings += 10]

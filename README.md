@@ -90,11 +90,28 @@ try m.check(options); // the whole story, since a name on one page is used on an
 for (m.diags.list.items) |d| show(m.files[d.span.file].place(d.span), d.message);
 ```
 
+An engine that is not Zig's links `zig-out/lib/libriverrun.a` and includes `zig-out/include/riverrun.h`, both from
+`zig build` in this package (`-Dlinkage=dynamic` for a shared library), and tells what `riverrun compile` wrote:
+
+```
+riverrun_story *story;
+riverrun_status status = riverrun_open(&options, &story); /* the story's bytes, an allocator, the queries it asks */
+if (status) return fail(riverrun_status_text(status));
+riverrun_start(story, 0, landing);
+
+riverrun_step step;
+while (!(status = riverrun_next(story, 0, &step)) && step.kind != RIVERRUN_END) {
+    if (step.kind == RIVERRUN_LINE) say(step.name, step.text);
+    if (step.kind == RIVERRUN_CHOICES) riverrun_choose(story, 0, pick(step.choices, step.choices_len));
+    riverrun_apply(story, 0); /* sets its facts, performs its actions */
+}
+riverrun_close(story);
+```
+
 ## Scope
 
 riverrun owns story: content, flow, facts and tags. It owns no time, rendering, input or mechanic, reads no file
-while a story runs, and builds in no host's words: every scope, tag and fact name is the host's vocabulary. The
-design names a C ABI; it is not built yet.
+while a story runs, and builds in no host's words: every scope, tag and fact name is the host's vocabulary.
 
 ## Testing
 

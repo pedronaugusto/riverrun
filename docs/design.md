@@ -1,7 +1,7 @@
 # riverrun's design
 
 riverrun runs stories written in `.river` files: what is said, by whom, on what condition, what a choice changes and
-where the story goes next. A host engine reaches it through Zig; a C ABI is designed and not built. This page is the
+where the story goes next. A host engine reaches it through Zig, or through C. This page is the
 design it is built to; what is built is marked so.
 
 ## What it owns
@@ -990,13 +990,60 @@ Built.
 
 - **The core is Zig,** with the caller's allocator and no globals, I/O or clock; it builds freestanding, so it runs
   in WebAssembly as well as in a game.
-- **A C ABI,** `ffi/riverrun.h`: opaque handles, the caller's allocator, facts and the host's queries and actions by
-  callbacks, and a version handshake at load, to reach C and C++, Rust, C#, GDExtension, Unreal and Swift.
+- **A C boundary,** `src/ffi/riverrun.h` and a library ("From C"), to reach C and C++, Rust, C#, GDExtension, Unreal
+  and Swift.
 - **The `riverrun` program:** `check`, `tag`, `play` and `compile` ("The program").
 - **A story reloaded as it is written** is the host's: it watches its files, compiles them with `riverrun-compiler`,
   and restores the facts and the cursors it saved under the new story.
 
-Built: the core and the program. Not built: the C ABI.
+Built.
+
+### From C
+
+Another engine links a library and includes one header, written by hand. What it reaches is the runtime: a story
+compiled at build time, told over facts that riverrun keeps. The compiler stays a program an engine's build runs,
+`riverrun compile`.
+
+- **One handle, one owner.** `riverrun_open` takes the compiled story, its words, the queries and actions the host
+  answers and an allocator, and gives a `riverrun_story`: the graph, the facts, the flows and the rules together.
+  Everything it hands out (a line's words, a save's bytes) is the story's, and the header says of each until when it
+  is valid; everything it is given is the host's, and is copied before the call returns. So nothing is ever freed
+  across the boundary but the story itself, with `riverrun_close`. *Protects:* the question C asks of every pointer,
+  answered once.
+- **The host's allocator,** two functions, `allocate` and `release`, each told the size and the alignment. There is no
+  default: the library links no C library, so it runs where there is none.
+- **A failure is a value.** Every function that can fail returns a `riverrun_status`, one for each named error, zero
+  for none, and what it was to fill is left as it was. What the host passes is checked: a null where bytes are
+  promised, a flow, a fact or an item past the last, a value of the wrong kind. What cannot be checked is a handle
+  that was closed, or never opened, and a pointer to fewer bytes than its length says.
+- **The version is shaken on first.** The options begin with `RIVERRUN_ABI`, the number the header was written for, and
+  a library that serves another refuses them before it reads any more. Any change to a struct, a value or a
+  function's meaning changes the number; a library serves one.
+- **The queries and the actions are bound when the story is opened,** each by its name with the kinds it takes and
+  gives, as `Binder` binds them for Zig: one the story declares and nothing answers, or answers with another
+  signature, is refused then, each told to `problem`, and never met in play.
+- **While a query is asked, the story may only be read,** and while an action is performed its facts may be set too;
+  any other call into the same story then is `RIVERRUN_BUSY`. A query is asked in the middle of a step, which a second
+  step would pull from under it. A story is one thread's at a time; two stories share nothing.
+- **Effects are handed out, and applied when the host says.** A step carries its effects, and `riverrun_apply` does
+  what the last step of a flow asks: its facts are set, and its actions performed through what they are bound to, their
+  outcomes given. A host that applies them itself, a journal's or a server's, reads them from the step and never calls
+  it, and gives an outcome with `riverrun_outcome`. `riverrun_settle` runs the story's rules until none fires, their
+  effects applied in the same way.
+- **The facts are riverrun's,** in the default store: a host reads and sets each by a number it looks up once by name,
+  and saves and loads each scope, and the flows, as bytes. A store of the host's own, and what a package adds at run
+  time (a quest's stages, a calendar's day), are reached from Zig: a section of a kind a package registers can be
+  told, and a condition that calls a package's builtin fails with `RIVERRUN_NO_BUILTINS`.
+
+The library is the package's own artifact, `riverrun`, static or dynamic (`-Dlinkage`): `zig build` leaves it and the
+header in `zig-out`, for any target Zig builds for, and a Zig build that links it takes it with
+`dep.artifact("riverrun")`. A game that takes the module alone never compiles it.
+
+The header and the exports are held to each other by a test: a C file that includes the header is compiled by Zig's C
+compiler into the test, where it says the size of every struct and the place of every field, checked against the
+Zig ones; and tells a story through every function it declares, memory running out at each place it can.
+
+Built.
 
 ## Reacting to facts
 
@@ -1076,7 +1123,7 @@ translate a language's PO file, written, brought up to date and held to a story 
 json      a compiled story and a scope's facts as JSON, on strand              story, facts · built
 run       the executor over the format and a store                             story, facts · built
 react     conditions watched as facts change, and rules fired over them        run, story, facts · built
-ffi       the C ABI over run                                                   run · not built
+ffi       the C boundary: a header and the library behind it                   react, run, story, facts · built
 tools     the model every tool shows, and the program on ensign                 all · built
 ```
 
@@ -1086,7 +1133,8 @@ xenoglyph (for widths) and strand (for JSON), both lazy dependencies. A game tha
 `riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a tool
 asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime
 (`riverrun.tools(dep)`), and the program, `tools/riverrun.zig`, is its front, adding ensign, lazily, for its command
-line. *Protects:* a small runtime, and compile-time work that stays at build time.
+line. `ffi` is no module: it is the root of the C library, on the runtime alone, compiled where that is asked for.
+*Protects:* a small runtime, and compile-time work that stays at build time.
 
 ## Napkin math
 

@@ -27,6 +27,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
   tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
   an error at its place. A translation is held to the line's marks.
+- A C boundary: the library `riverrun`, static or with `-Dlinkage=dynamic` dynamic, and its header `riverrun.h`, which
+  `zig build` installs. `riverrun_open` makes one handle of a compiled story, its facts, its flows and its rules, with
+  the host's allocator and the host's queries bound by name; every function that can fail returns a status, what it
+  hands out is the story's until the time the header says, and the header's version is checked first.
 - Errors as the writer types: the reader keeps what it can of a row it refuses, with the rows under it, and the checker
   goes on from there, so no mistake hides another and none is told again as what follows from it. `Manuscript.edit`
   gives one page a new text and reads that page alone; `Manuscript.check` then checks the story again. `syntax.isName`

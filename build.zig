@@ -4,16 +4,36 @@ const std = @import("std");
 /// runtime, on aegis alone. The compiler, `riverrun-compiler`, is `compiler`'s
 /// to make, on first ask: its dependencies (xenoglyph, strand) are lazy, so a
 /// game that only tells stories never fetches them. A game compiles its story
-/// with `addStory`. The tests and the gate are `dev`'s.
+/// with `addStory`. An engine that is not Zig's links the library, `riverrun`,
+/// static or with `-Dlinkage=dynamic` dynamic, and includes `riverrun.h`:
+/// `zig build` installs both, and a build that asks for neither never
+/// compiles them. The tests and the gate are `dev`'s.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    _ = b.addModule("riverrun", .{
+    const linkage = b.option(std.builtin.LinkMode, "linkage", "How the C library is linked: static (the default) or dynamic") orelse .static;
+    const runtime = b.addModule("riverrun", .{
         .root_source_file = b.path("src/riverrun.zig"),
         .target = target,
         .optimize = optimize,
         .imports = runtimeImports(b, target, optimize),
     });
+    const library = b.addLibrary(.{
+        .name = "riverrun",
+        .linkage = linkage,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/ffi.zig"),
+            .target = target,
+            .optimize = optimize,
+            // an engine's linker puts a static one in what it makes, wherever that is loaded
+            .pic = true,
+            .imports = &.{.{ .name = "riverrun", .module = runtime }},
+        }),
+    });
+    // a C linker knows of no Zig, so what its code calls comes with it
+    library.bundle_compiler_rt = true;
+    library.installHeader(b.path("src/ffi/riverrun.h"), "riverrun.h");
+    b.installArtifact(library);
 }
 
 /// The arguments a package is asked with for a story's build.
@@ -288,6 +308,7 @@ pub fn dev(b: *std.Build, kit: type) void {
     test_step.dependOn(&b.addRunArtifact(compiler_tests).step);
     test_step.dependOn(&b.addRunArtifact(toolsTests(b, package, shakedown, filters) orelse return).step);
     test_step.dependOn(&b.addRunArtifact(storyTests(b, target, optimize, filters) orelse return).step);
+    test_step.dependOn(&b.addRunArtifact(headerTests(b, package, shakedown, filters) orelse return).step);
     docs(b, package, test_step);
     manualTests(b, package, kit.preflight.toolTarget(b), test_step);
     programTests(b, package, test_step);
@@ -859,6 +880,37 @@ fn storyTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
             },
         }),
     });
+}
+
+// The C boundary's tests: its header compiled by Zig's C compiler beside the exports, and a story told from C.
+fn headerTests(b: *std.Build, package: *std.Build.Dependency, shakedown: *std.Build.Module, filters: []const []const u8) ?*std.Build.Step.Compile {
+    const p = package.builder;
+    const river = b.dependency("riverrun", building(b));
+    const vocabulary = testVocabulary(b, river) orelse return null;
+    const toll = addStory(b, river, .{
+        .files = &.{p.path("tools/testdata/toll.river")},
+        .vocabulary = vocabulary.vocabulary,
+        .packages = vocabulary.packages,
+        .name = "toll",
+    });
+    const runtime = package.module("riverrun");
+    const tests = b.addTest(.{
+        .name = "riverrun-header-tests",
+        .filters = filters,
+        .root_module = b.createModule(.{
+            .root_source_file = p.path("src/ffi.zig"),
+            .target = runtime.resolved_target,
+            .optimize = runtime.optimize,
+            .imports = &.{
+                .{ .name = "riverrun", .module = runtime },
+                .{ .name = "shakedown", .module = shakedown },
+                .{ .name = "toll", .module = toll.module },
+            },
+        }),
+    });
+    tests.root_module.addIncludePath(p.path("src/ffi"));
+    tests.root_module.addCSourceFile(.{ .file = p.path("src/ffi/header_test.c"), .flags = &.{ "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror" } });
+    return tests;
 }
 
 // The runtime needs aegis alone.
