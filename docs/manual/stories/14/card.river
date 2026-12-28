@@ -24,6 +24,9 @@ facts:
 const:
   fare = 2                                              // a value every run shares
 
+conditions:
+  can_cross   when { coins >= fare and not asked }      // a condition, read by its name: `{ can_cross }`
+
 extern:
   crossings_left() -> int                               // a query
   pay(int)                                              // an action

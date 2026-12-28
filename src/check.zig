@@ -58,6 +58,7 @@ pub fn run(gpa: std.mem.Allocator, diags: *syntax.Diagnostics, files: []const sy
         .speakers = c.speakers.items,
         .facts = c.facts.items,
         .consts = c.consts.items,
+        .conditions = c.conditions.items,
         .externs = c.externs.items,
         .enums = c.enums.items,
         .kinds = c.kinds.items,

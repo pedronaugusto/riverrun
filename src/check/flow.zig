@@ -41,7 +41,7 @@ const Error = Checker.Error;
 pub fn resolve(c: *Checker, scope: exprs.Scope, f: *const ast.Flow) Error!void {
     switch (f.kind) {
         .ret => {
-            const first = try c.returns.getOrPut(c.arena, scope.section);
+            const first = try c.returns.getOrPut(c.arena, scope.section.?); // a flow stands in a section
             if (!first.found_existing) first.value_ptr.* = f.span;
         },
         .jump => |*n| try go(c, scope, n, .jump),
@@ -73,7 +73,7 @@ fn go(c: *Checker, scope: exprs.Scope, n: *const ast.Name, how: enum { jump, cal
             if (how == .jump and s.kind == .pool) return c.err(n.span, "`{s}` is a pool: call it, `-> {s} ->`, and it gives its lines and comes back", .{ n.text, n.text });
             if (s.kind == .rules) return c.err(n.span, "`{s}` holds rules: they fire when their conditions become true, and nothing goes to them", .{n.text});
             if (how == .call) s.called = true;
-            try c.edge(scope.section, id, if (how == .call) .call else .jump);
+            try c.edge(scope.section.?, id, if (how == .call) .call else .jump);
         },
     }
     try c.names.put(c.arena, n, .{ .target = t });
@@ -81,11 +81,12 @@ fn go(c: *Checker, scope: exprs.Scope, n: *const ast.Name, how: enum { jump, cal
 
 fn find(c: *const Checker, scope: exprs.Scope, name: []const u8) ?sym.Target {
     if (std.mem.eql(u8, name, "end")) return .end;
-    const s = &c.sections.items[scope.section.raw()];
+    const from = scope.section.?; // a flow stands in a section
+    const s = &c.sections.items[from.raw()];
     const here = if (scope.part) |p| s.parts[p].labels else s.labels;
     for (here) |l| if (std.mem.eql(u8, c.labels.items[l.raw()].name, name)) return .{ .label = l };
     for (s.parts, 0..) |p, i| if (std.mem.eql(u8, p.name, name)) {
-        return .{ .part = .{ .section = scope.section, .index = @intCast(i) } }; // safe: parts were numbered in u16
+        return .{ .part = .{ .section = from, .index = @intCast(i) } }; // safe: parts were numbered in u16
     };
     const other = c.sectionNamed(scope.module, name) orelse return null;
     return .{ .section = other };

@@ -242,6 +242,7 @@ options: Options,
 speakers: std.ArrayList(sym.Speaker) = .empty,
 facts: std.ArrayList(sym.Fact) = .empty,
 consts: std.ArrayList(sym.Const) = .empty,
+conditions: std.ArrayList(sym.Condition) = .empty,
 externs: std.ArrayList(sym.Extern) = .empty,
 enums: std.ArrayList(sym.Enum) = .empty,
 sections: std.ArrayList(sym.Section) = .empty,
@@ -258,6 +259,8 @@ file_modules: []const sym.ModuleId = &.{},
 /// The story's version, `version: 3`, and where it is declared; 0 when none is.
 version: u32 = 0,
 version_span: Span = .none,
+/// How many named conditions are being typed, each read by the one before it.
+naming: u8 = 0,
 
 speaker_names: sym.Names(sym.SpeakerId) = .{},
 value_names: sym.Names(sym.Named) = .{},

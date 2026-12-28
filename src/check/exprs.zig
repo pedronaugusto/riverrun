@@ -1,5 +1,5 @@
-//! Expressions, effects and text, typed. A name in an expression is a fact
-//! or a constant, or, where the other side of a comparison or a parameter
+//! Expressions, effects and text, typed. A name in an expression is a fact,
+//! a constant or a condition the story names, or, where the other side of a comparison or a parameter
 //! says which enumeration is wanted, one of its values: `life = go`,
 //! `kept has dad`, `lived(go)`. A query is asked with its arguments; `seen(x)`
 //! reads the visit count of a section, a part or a label, a number that is
@@ -14,6 +14,7 @@ const Checker = @import("Checker.zig");
 const story = @import("riverrun").story;
 const template = story.template;
 const interval = @import("interval.zig");
+const never = @import("never.zig");
 
 const ast = syntax.ast;
 const Error = Checker.Error;
@@ -22,11 +23,15 @@ const Error = Checker.Error;
 /// section and part whose labels and parts `seen` can name.
 pub const Scope = struct {
     module: sym.ModuleId,
-    section: sym.SectionId,
+    /// Null in a condition the story names, which is no section's.
+    section: ?sym.SectionId,
     part: ?u16,
     /// A condition watched as facts change, a rule's or a registered kind's part's `when`: what it asks it asks of
     /// queries that declare what they read.
     watched: bool = false,
+    /// The named condition the expression is in: what only some readers can see or ask is kept there, for each reading
+    /// to be held to.
+    condition: ?sym.ConditionId = null,
 };
 
 /// A condition: true or false, or a visit count.
@@ -57,7 +62,7 @@ pub fn value(c: *Checker, scope: Scope, e: *const ast.Expr, want: sym.Type) Erro
 // A name as `scope` sees it in the expression namespace: what its section declares within it first (`stage` for
 // `quest.stage`), then its module's names and the root's.
 pub fn lookup(c: *const Checker, scope: Scope, n: []const u8) ?sym.Named {
-    const s = &c.sections.items[scope.section.raw()];
+    const s = &c.sections.items[(scope.section orelse return c.valueNamed(scope.module, n)).raw()];
     if (s.declares) {
         var buf: [256]u8 = undefined;
         // a name too long for the buffer is longer than any the section declares
@@ -71,7 +76,7 @@ pub fn lookup(c: *const Checker, scope: Scope, n: []const u8) ?sym.Named {
 fn isOwn(c: *const Checker, scope: Scope, id: sym.FactId) bool {
     const f = &c.facts.items[id.raw()];
     const by = f.by orelse return false;
-    return f.within and by.eql(scope.section);
+    return f.within and by.eql(scope.section orelse return false);
 }
 
 /// Whether `e` reads a visit count, which a condition takes as true once above zero.
@@ -142,17 +147,18 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
             const f = c.facts.items[id.raw()];
             if (f.role and isOwn(c, scope, id)) return record(c, e, f.type, .{ .role = id });
             if (f.key) |k| {
-                if (isOwn(c, scope, id) and c.sections.items[scope.section.raw()].per != null) return record(c, e, f.type, .{ .own = id });
+                if (isOwn(c, scope, id) and c.sections.items[scope.section.?.raw()].per != null) return record(c, e, f.type, .{ .own = id });
                 try c.err(e.span, "`{s}` is kept per {s}: read it for one, `{s}(…)`", .{ n, try keyWord(c, k), n });
                 return null;
             }
-            if (c.facts.items[id.raw()].moment and !reacts(c, scope)) {
-                try c.err(e.span, "`{s}` is a moment, over once rules and quests have seen it: `{s}` would never see it", .{ n, c.sections.items[scope.section.raw()].name });
+            if (c.facts.items[id.raw()].moment and !sees(c, scope, n)) {
+                try c.err(e.span, "`{s}` is a moment, over once rules and quests have seen it: `{s}` would never see it", .{ n, c.sections.items[scope.section.?.raw()].name });
                 return null;
             }
             return record(c, e, c.facts.items[id.raw()].type, .{ .fact = id });
         },
         .constant => |id| return record(c, e, c.consts.items[id.raw()].type, .{ .constant = id }),
+        .condition => |id| return readCondition(c, scope, e, id),
         .external => |id| {
             if (c.externs.items[id.raw()].asks()) {
                 try c.err(e.span, "`{s}` is a query: ask it as `{s}(…)`", .{ n, n });
@@ -162,7 +168,7 @@ fn name(c: *Checker, scope: Scope, e: *const ast.Expr, n: []const u8, hint: ?sym
     };
     if (enumOf(hint)) |en| {
         try c.err(e.span, "`{s}` is not one of {s}", .{ n, try c.valueList(en) });
-    } else if (!try c.wasRefused(n)) try c.err(e.span, "nothing is called `{s}`: no fact or constant", .{n});
+    } else if (!try c.wasRefused(n)) try c.err(e.span, "nothing is called `{s}`: no fact, constant or condition", .{n});
     return null;
 }
 
@@ -172,13 +178,18 @@ fn calls(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) E
     if (std.mem.eql(u8, call.name.text, "since_changed")) return sinceChanged(c, scope, e, call);
     if (std.mem.eql(u8, call.name.text, "happened")) return happened(c, scope, e, call);
     if (lookup(c, scope, call.name.text)) |named| if (named == .fact) return keyedRead(c, scope, e, call, named.fact);
-    if (c.kindOfSection(scope.section)) |kind| if (kind.builtin(call.name.text)) |b| return builtin(c, scope, e, call, kind, b);
+    if (scope.section) |s| if (c.kindOfSection(s)) |kind| if (kind.builtin(call.name.text)) |b| return builtin(c, scope, e, call, kind, b);
     const id = try externOf(c, scope, call) orelse return null;
     const ext = c.externs.items[id.raw()];
-    if (scope.watched and ext.asks() and ext.reads == null) {
-        const by = if (c.sections.items[scope.section.raw()].kind == .rules) "a rule" else "a watched condition";
-        try c.err(call.name.span, "`{s}` is asked by {s}, which wakes only when what it reads changes: declare what it reads, `(reads …)`", .{ ext.name, by });
-        return null;
+    if (ext.asks() and ext.reads == null) {
+        if (scope.condition) |k| {
+            const asks = &c.conditions.items[k.raw()].asks;
+            asks.* = asks.* orelse id;
+        }
+        if (scope.watched) {
+            try c.err(call.name.span, "`{s}` is asked by {s}, which wakes only when what it reads changes: declare what it reads, `(reads …)`", .{ ext.name, watcher(c, scope) });
+            return null;
+        }
     }
     if (ext.action) {
         try c.err(e.span, "`{s}` is an action with an outcome: it runs as an effect whose outcome a fact keeps, `[fact = {s}(…)]`", .{ ext.name, ext.name });
@@ -199,7 +210,7 @@ pub fn externOf(c: *Checker, scope: Scope, call: *const ast.Call) Error!?sym.Ext
         return null;
     };
     if (named != .external) {
-        try c.err(call.name.span, "`{s}` is a fact or a constant, not a query or an action", .{call.name.text});
+        try c.err(call.name.span, "`{s}` is a fact, a constant or a condition, not a query or an action", .{call.name.text});
         return null;
     }
     const ext = c.externs.items[named.external.raw()];
@@ -211,19 +222,106 @@ pub fn externOf(c: *Checker, scope: Scope, call: *const ast.Call) Error!?sym.Ext
     return named.external;
 }
 
-// Whether conditions here are watched rather than asked: a rule's, or a registered kind's (a quest's).
-fn reacts(c: *const Checker, scope: Scope) bool {
-    return switch (c.sections.items[scope.section.raw()].kind) {
+// What watches the conditions of `scope`, as a message says it.
+fn watcher(c: *const Checker, scope: Scope) []const u8 {
+    return if (c.sections.items[scope.section.?.raw()].kind == .rules) "a rule" else "a watched condition";
+}
+
+// Whether what is read here, `what`, is seen: conditions here are watched rather than asked, a rule's, or a registered
+// kind's (a quest's). In a named condition it is, and each reading of the condition is held to it.
+fn sees(c: *Checker, scope: Scope, what: []const u8) bool {
+    if (scope.condition) |k| {
+        const watches = &c.conditions.items[k.raw()].watches;
+        watches.* = watches.* orelse what;
+        return true;
+    }
+    return switch (c.sections.items[scope.section.?.raw()].kind) {
         .rules, .other => true,
         .scene, .pool => false,
+    };
+}
+
+/// Types the condition `id`, once: what it asks, as its module sees it, and what each reading of it is held to.
+pub fn typeNamed(c: *Checker, id: sym.ConditionId) Error!void {
+    const k = &c.conditions.items[id.raw()]; // none is declared once the first is typed
+    if (k.state != .unread) return;
+    k.state = .open;
+    c.naming += 1;
+    defer c.naming -= 1;
+    const errors = c.diags.errors();
+    try condition(c, .{ .module = k.module, .section = null, .part = null, .condition = id }, k.when);
+    k.terms +|= termsOf(k.when);
+    if (c.diags.errors() == errors and k.state == .open and k.terms > sym.limits.condition_terms) {
+        try c.err(k.span, "`{s}` comes to {d} terms with the conditions it reads written out, more than {d}: a fact can keep part of it", .{ k.name, k.terms, sym.limits.condition_terms });
+    }
+    // one that reads a refused one is refused too, which is said where the first is
+    if (c.diags.errors() != errors or k.state == .refused) {
+        k.state = .refused;
+        return;
+    }
+    k.truth = if (never.never(c, k.when)) .no else if (never.verdict(c, k.when) == .yes) .yes else .unknown;
+    k.state = .ready;
+}
+
+// A condition by its name: true or false, and held to what it reads as if its words were here.
+fn readCondition(c: *Checker, scope: Scope, e: *const ast.Expr, id: sym.ConditionId) Error!?sym.Type {
+    const k = &c.conditions.items[id.raw()];
+    if (k.state == .open) {
+        // it is being typed, so it reads, by a condition or more, the one this is in
+        const in = c.conditions.items[scope.condition.?.raw()].name;
+        if (scope.condition.?.eql(id)) {
+            try c.err(e.span, "`{s}` names itself: a condition is made of what is known without it", .{k.name});
+        } else try c.err(e.span, "`{s}` reads `{s}`, which is made of `{s}`: a condition is made of what is known without it", .{ in, k.name, in });
+        return null;
+    }
+    if (k.state == .unread and c.naming < sym.limits.condition_depth) try typeNamed(c, id);
+    if (scope.condition) |in| {
+        const outer = &c.conditions.items[in.raw()];
+        outer.depth = @max(outer.depth, k.depth +| 1);
+        if (k.state == .unread or outer.depth > sym.limits.condition_depth) {
+            try c.err(e.span, "conditions are made of one another more than {d} deep here: a fact can keep one of them", .{sym.limits.condition_depth});
+            return null;
+        }
+        if (k.state == .refused) {
+            outer.state = .refused;
+            return null;
+        }
+        outer.terms +|= k.terms;
+        outer.watches = outer.watches orelse k.watches;
+        outer.asks = outer.asks orelse k.asks;
+        return record(c, e, .boolean, .{ .condition = id });
+    }
+    if (k.state == .refused) return null;
+    if (k.watches) |what| if (!sees(c, scope, what)) {
+        try c.err(e.span, "`{s}` reads `{s}`, which only rules and quests see: `{s}` would never see it", .{ k.name, what, c.sections.items[scope.section.?.raw()].name });
+        return null;
+    };
+    if (scope.watched) if (k.asks) |q| {
+        try c.err(e.span, "`{s}` asks `{s}`, and is read by {s}, which wakes only when what it reads changes: declare what `{s}` reads, `(reads …)`", .{ k.name, c.externs.items[q.raw()].name, watcher(c, scope), c.externs.items[q.raw()].name });
+        return null;
+    };
+    return record(c, e, .boolean, .{ .condition = id });
+}
+
+// The terms `e` comes to, a condition it reads counted as one: never fewer than it is compiled to.
+fn termsOf(e: *const ast.Expr) u32 {
+    return switch (e.kind) {
+        .name, .int, .string, .boolean, .broken => 1,
+        .call => |*call| {
+            var n: u32 = 2; // `seen` is a count and what it is compared with
+            for (call.args) |*a| n +|= termsOf(a);
+            return n;
+        },
+        .not => |inner| termsOf(inner) +| 1,
+        .binary => |b| termsOf(b.lhs) +| termsOf(b.rhs) +| 1,
     };
 }
 
 // `since_changed(fact, clock)`: how far a clock has moved since the fact last changed, which only what watches
 // conditions keeps.
 fn sinceChanged(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) Error!?sym.Type {
-    if (!reacts(c, scope)) {
-        try c.err(e.span, "`since_changed` is kept by what watches conditions: a rule or a quest, not `{s}`", .{c.sections.items[scope.section.raw()].name});
+    if (!sees(c, scope, "since_changed")) {
+        try c.err(e.span, "`since_changed` is kept by what watches conditions: a rule or a quest, not `{s}`", .{c.sections.items[scope.section.?.raw()].name});
         return null;
     }
     if (call.args.len != 2 or call.args[0].kind != .name or call.args[1].kind != .name) {
@@ -259,8 +357,8 @@ fn howMany(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call)
 
 // `happened(moment)`: whether a moment holds something this step, its value aside.
 fn happened(c: *Checker, scope: Scope, e: *const ast.Expr, call: *const ast.Call) Error!?sym.Type {
-    if (!reacts(c, scope)) {
-        try c.err(e.span, "`happened` is seen by what watches conditions: a rule or a quest, not `{s}`", .{c.sections.items[scope.section.raw()].name});
+    if (!sees(c, scope, "happened")) {
+        try c.err(e.span, "`happened` is seen by what watches conditions: a rule or a quest, not `{s}`", .{c.sections.items[scope.section.?.raw()].name});
         return null;
     }
     if (call.args.len != 1 or call.args[0].kind != .name) {
@@ -302,7 +400,7 @@ fn keyFits(c: *Checker, scope: Scope, fact: *const ast.Name, key: ?*const ast.Ex
     if (f.key) |k| {
         const given = key orelse {
             // a fact of the section kept per thing, written for the thing the section is evaluated for
-            if (isOwn(c, scope, id) and c.sections.items[scope.section.raw()].per != null) {
+            if (isOwn(c, scope, id) and c.sections.items[scope.section.?.raw()].per != null) {
                 try c.names.put(c.arena, fact, .{ .own = id });
                 return true;
             }
@@ -383,9 +481,10 @@ fn builtinArg(c: *Checker, scope: Scope, arg: *const ast.Expr, want: Checker.Bui
     const n = arg.kind.name;
     switch (want) {
         .part => {
-            const s = &c.sections.items[scope.section.raw()];
+            const in = scope.section.?; // a builtin is asked in a section of its kind
+            const s = &c.sections.items[in.raw()];
             for (s.parts, 0..) |p, i| if (std.mem.eql(u8, p.name, n)) {
-                const ref: sym.PartRef = .{ .section = scope.section, .index = @intCast(i) }; // safe: parts were numbered in u16
+                const ref: sym.PartRef = .{ .section = in, .index = @intCast(i) }; // safe: parts were numbered in u16
                 _ = try record(c, arg, .int, .{ .target = .{ .part = ref } });
                 return .{ .part = ref };
             };
@@ -412,7 +511,8 @@ fn builtinArg(c: *Checker, scope: Scope, arg: *const ast.Expr, want: Checker.Bui
 
 // What `seen` can name, nearest first: a label here, a part of this section, a section.
 fn visitOf(c: *const Checker, scope: Scope, n: []const u8) ?sym.VisitId {
-    const s = &c.sections.items[scope.section.raw()];
+    const in = scope.section orelse return c.sections.items[(c.sectionNamed(scope.module, n) orelse return null).raw()].visit;
+    const s = &c.sections.items[in.raw()];
     const here = if (scope.part) |p| s.parts[p].labels else s.labels;
     for (here) |l| if (std.mem.eql(u8, c.labels.items[l.raw()].name, n)) return c.labels.items[l.raw()].visit;
     for (s.parts) |p| if (std.mem.eql(u8, p.name, n)) return p.visit;
@@ -578,6 +678,10 @@ fn settable(c: *Checker, scope: Scope, n: *const ast.Name) Error!?sym.FactId {
         .fact => |id| id,
         .constant => {
             try c.err(n.span, "`{s}` is a constant: it never changes", .{n.text});
+            return null;
+        },
+        .condition => {
+            try c.err(n.span, "`{s}` is a condition, worked out at each reading: it is never set", .{n.text});
             return null;
         },
         .external => {

@@ -423,6 +423,11 @@ test "every name a story declares is a name: a fact's, a scope's, a constant's, 
         .{ .text = "facts:\n  12: bool\n", .message = "`12` is a number wherever it is read: a fact's name has a letter or `_` among its digits" },
         .{ .text = "const:\n  12 = 3\n", .message = "`12` is a number wherever it is read: a constant's name has a letter or `_` among its digits" },
         .{ .text = "extern:\n  12(int)\n", .message = "`12` is a number wherever it is read: an extern's name has a letter or `_` among its digits" },
+        .{ .text = "conditions:\n  12 when { met }\n", .message = "`12` is a number wherever it is read: a condition's name has a letter or `_` among its digits" },
+        .{ .text = "conditions:\n  a b when { met }\n", .message = "a condition is `name when { condition }`" },
+        .{ .text = "conditions:\n  ready = met\n", .message = "a condition is `name when { condition }`" },
+        .{ .text = "conditions:\n  ready when { met\n", .message = "a condition is `name when { condition }`" },
+        .{ .text = "conditions:\n  ready when { met } now\n", .message = "a condition is `name when { condition }`" },
         .{ .text = "facts:\n  m: set of a b, c\n", .message = "`a b` is not a name: a value is letters, digits and `_`" },
     };
     for (cases) |case| {

@@ -17,6 +17,8 @@ files: []const ast.File,
 speakers: []const sym.Speaker,
 facts: []const sym.Fact,
 consts: []const sym.Const,
+/// By `ConditionId`. A name that reads one is typed by `exprs` as `condition`; what it asks is in `when`.
+conditions: []const sym.Condition,
 externs: []const sym.Extern,
 enums: []const sym.Enum,
 /// The kinds of the host's things, by `KindId`.

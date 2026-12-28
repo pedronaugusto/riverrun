@@ -186,6 +186,9 @@ const Reader = struct {
         } else if (std.mem.eql(u8, t, "const:")) {
             const ls = r.block();
             try decls.append(r.arena, .{ .span = r.under(l, ls), .kind = .{ .consts = try r.constEntries(ls) } });
+        } else if (std.mem.eql(u8, t, "conditions:")) {
+            const ls = r.block();
+            try decls.append(r.arena, .{ .span = r.under(l, ls), .kind = .{ .conditions = try r.conditionEntries(ls) } });
         } else if (std.mem.eql(u8, t, "extern:")) {
             const ls = r.block();
             try decls.append(r.arena, .{ .span = r.under(l, ls), .kind = .{ .externs = try r.externEntries(ls) } });
@@ -496,6 +499,35 @@ const Reader = struct {
                 continue;
             }
             try out.append(r.arena, .{ .span = l.span(r.file), .name = r.name(n), .value = value.* });
+        }
+        return out.toOwnedSlice(r.arena);
+    }
+
+    // `name when { condition }`, a row each
+    fn conditionEntries(r: *Reader, ls: []const Line) Error![]const ast.Condition {
+        var out: std.ArrayList(ast.Condition) = .empty;
+        for (ls) |l| {
+            const t = l.text;
+            var end: usize = 0;
+            while (end < t.text.len and expr.isWord(t.text[end])) end += 1;
+            const n = t.to(end);
+            const open = std.mem.findScalar(u8, t.text, '{') orelse t.text.len;
+            const close = if (open < t.text.len) text_mod.matching(t.text, open) else null;
+            if (!isName(n.text) or close == null or close.? + 1 != t.text.len or !std.mem.eql(u8, t.cut(end, open).trim().text, "when")) {
+                try r.report(l, "a condition is `name when {{ condition }}`", .{});
+                if (isName(n.text)) try r.refuse(n.text);
+                continue;
+            }
+            if (isNumber(n.text)) {
+                try r.report(l, "`{s}` is a number wherever it is read: a condition's name has a letter or `_` among its digits", .{n.text});
+                continue;
+            }
+            const when = try expr.parse(r.arena, r.gpa, r.diags, r.file, t.cut(open + 1, close.?).trim());
+            if (when.kind == .broken) {
+                try r.refuse(n.text);
+                continue;
+            }
+            try out.append(r.arena, .{ .span = l.span(r.file), .name = r.name(n), .when = when.*, .when_span = t.cut(open, close.? + 1).span(r.file) });
         }
         return out.toOwnedSlice(r.arena);
     }
@@ -1366,8 +1398,8 @@ fn isFacts(t: []const u8) bool {
 
 fn isDecl(t: []const u8) bool {
     return std.mem.eql(u8, t, "cast:") or std.mem.startsWith(u8, t, "extras:") or std.mem.eql(u8, t, "facts:") or
-        std.mem.startsWith(u8, t, "facts (") or std.mem.eql(u8, t, "const:") or std.mem.eql(u8, t, "extern:") or
-        std.mem.startsWith(u8, t, "version:");
+        std.mem.startsWith(u8, t, "facts (") or std.mem.eql(u8, t, "const:") or std.mem.eql(u8, t, "conditions:") or
+        std.mem.eql(u8, t, "extern:") or std.mem.startsWith(u8, t, "version:");
 }
 
 test "a speaker is capitals before a colon, a delivery in parentheses between" {

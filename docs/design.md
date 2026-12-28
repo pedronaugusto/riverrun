@@ -95,6 +95,15 @@ Seen by every file of the story:
   own stamp, so a rule reading `killed(hank)` wakes when hank's value moves and no other's. It is never a clock, a
   moment or text.
 - `const:` fixed points every run shares (`dies_at = "ten past nine"`).
+- `conditions:` a condition with a name, written as a heading's is, `can_cross  when { coins >= fare and not flooded }`,
+  and read by it wherever a condition stands (`{ can_cross } Get in.`, `when { can_cross and dark }`) or true or false
+  does. **It is worked out at each reading** and keeps nothing: it is the words in its braces, written once. So a rule
+  that reads one wakes when a fact inside it changes, and a condition that can never hold says so wherever it is read.
+  It is the story's and not a section's: it names facts as its module sees them, and `seen` in it counts a section,
+  never a label or a part. What only rules and quests can read (a moment, `since_changed`), and a query that does not
+  declare what it reads, may stand in one; who reads it is then held to what holds for those words. A condition made of
+  others nests at most 16 deep and comes to at most 1024 terms, and one that comes back to itself is an error
+  where it does. *Protects:* a question asked in twenty places, which a writer then changes in nineteen.
 - `extern:` the host's vocabulary. `name(params) -> type` is a **query**, pure and callable anywhere; `name(params)`
   is an **action**, run when its line is reached; `name(params) -> type (action)` is an action with an **outcome**
   the host decides (a roll, a check, a fight). Parameters may be named (`kind: ref of item_kind, n: int`), and two
@@ -364,6 +373,7 @@ declaration = "version:" int
             | "extras:" words { "," words }
             | "facts" [ "(" name ")" ] ":" NL { IND fact NL }
             | "const:" NL { IND name "=" ( int | quoted | "true" | "false" ) NL }
+            | "conditions:" NL { IND name "when" "{" expr "}" NL }
             | "extern:" NL { IND extern NL }
 fact        = name [ "(" ( name | "one of" list ) ")" ] ":" type { "(game)" | "(clock)" | "(moment)" | "(role)" }
 type        = "bool" | "int" [ "from" int "to" int ] | "text" | "one of" list | "set of" list | "ref of" name

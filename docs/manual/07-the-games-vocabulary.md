@@ -321,6 +321,11 @@ where the fact does, so a fact kept for a few thousand people costs what the few
 **`const:`** is a value every run shares, written once: `closing = 22`. A constant is a value as written, never a
 sum.
 
+**`conditions:`** names a question the story asks in more than one place, on a row each as a rule's is written:
+`shut  when { hour >= closing }`. `{ shut } The awning is down.` then asks it, and so do `{ not shut and met }` and a
+rule's `when { shut }`. It keeps nothing: it is worked out each time it is read, so it is never set and never out of
+date. One may read another, but not itself.
+
 ```river
 module stall
 facts:

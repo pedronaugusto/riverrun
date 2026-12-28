@@ -30,6 +30,8 @@ pub fn run(c: *Checker) Error!void {
         .cast => |entries| for (entries) |e| try tags.check(c, c.moduleOf(@intCast(i)), null, null, e.tags, .cast), // safe: a FileId numbers the files
         else => {},
     };
+    // before the sections that read them
+    for (0..c.conditions.items.len) |i| try exprs.typeNamed(c, sym.idOf(sym.ConditionId, i));
     for (0..c.sections.items.len) |i| try section(c, sym.idOf(sym.SectionId, i));
 }
 

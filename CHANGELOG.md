@@ -18,6 +18,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `story.template.render` is given has a `mark` beside `value`, `branch` and `category`.
 - `syntax.ast.Stmt.kind` and `syntax.ast.Expr.kind` have `broken`, what the reader refused, which a `switch` that lists
   them all names. A tree with one never comes without an error in the diagnostics.
+- `syntax.ast.Decl.kind` has `conditions`, `check.symbols.Named` and `check.symbols.Ref` have `condition`, which a
+  `switch` that lists them all names, and `check.Checked` has a field `conditions`. A name in a typed expression may be
+  a condition's: what it asks is `check.Checked.conditions`' `when`. A row `conditions:` against the margin begins the
+  block, where it was narration or a row outside a section.
 - `syntax.ast.File.refused` takes the place of `syntax.ast.File.unread_writes`: the names whose declaration was refused.
 
 ### Added
@@ -27,6 +31,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   text it is on, after every value is put in, and the text comes out clean. The vocabulary declares a mark's key as a
   tag's, with `.on = .{ .words = true }`, and one that is never ended, or ends in another branch than it began in, is
   an error at its place. A translation is held to the line's marks.
+- A condition with a name, `can_cross  when { coins >= fare and not flooded }` under `conditions:`, read by it wherever
+  a condition stands. It is worked out at each reading, so a rule that reads one wakes when a fact inside it changes,
+  and the check sees through it: its types, facts that do not exist, one that can never hold, one that comes back to
+  itself, a moment read where none is seen.
 - The graph and the counts of a story: `river.graph.of` gives every section and part with its lines, choices and words,
   every way written from one to another, and how much each speaker says. `riverrun graph` prints it for Mermaid or, with
   `--as dot`, for Graphviz, and `riverrun count` prints the counts.

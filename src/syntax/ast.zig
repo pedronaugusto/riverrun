@@ -120,6 +120,8 @@ pub const Decl = struct {
         extras: []const Name,
         facts: Facts,
         consts: []const Const,
+        /// `conditions:`, each a condition the story reads by its name.
+        conditions: []const Condition,
         externs: []const Extern,
     },
 };
@@ -188,6 +190,15 @@ pub const Type = union(enum) {
 pub const Bounds = struct { span: Span, min: i64, max: i64 };
 
 pub const Const = struct { span: Span, name: Name, value: Expr };
+
+/// `can_cross  when { coins >= 2 }`
+pub const Condition = struct {
+    span: Span,
+    name: Name,
+    when: Expr,
+    /// The braces `when` is written in.
+    when_span: Span,
+};
 
 pub const Extern = struct {
     span: Span,

@@ -143,6 +143,9 @@ fn written(s: *shakedown.Source, a: std.mem.Allocator) ![]const u8 {
         \\  hour: int   (clock)
         \\const:
         \\  fee = 3
+        \\conditions:
+        \\  flush  when { k > fee and not broke }
+        \\  broke  when { n < 0 or paid }
         \\extern:
         \\  price(ref of item_kind) -> int
         \\  rest(int)
@@ -180,7 +183,7 @@ fn written(s: *shakedown.Source, a: std.mem.Allocator) ![]const u8 {
         \\== watch (rules)
         \\= woke   when { n - k > 2 }
         \\  [met = true]
-        \\= heard  when { met and not paid }
+        \\= heard  when { met and not broke }
         \\  [k += 1]
         \\= priced when { mood = cross }
         \\  [paid = pay(k)]
@@ -225,7 +228,7 @@ fn statement(s: *shakedown.Source, a: std.mem.Allocator, out: *std.ArrayList(u8)
             "\\[sic\\] she said.",
         })),
         1 => {
-            try out.appendSlice(a, gen.oneOf(s, []const u8, &.{ "* ", "+ ", "* { met } ", "* { n + k > fee } " }));
+            try out.appendSlice(a, gen.oneOf(s, []const u8, &.{ "* ", "+ ", "* { met } ", "* { flush } ", "* { n + k > fee } " }));
             try out.appendSlice(a, gen.oneOf(s, []const u8, &.{ "Choose.", "Run.", "Stay a while." }));
             if (gen.boolean(s)) try out.print(a, " ^c{d}", .{gen.intRange(s, u8, 0, 40)});
             try out.append(a, '\n');
@@ -239,7 +242,7 @@ fn statement(s: *shakedown.Source, a: std.mem.Allocator, out: *std.ArrayList(u8)
             try out.print(a, "-> s{d}", .{gen.intRange(s, usize, 0, sections - 1)});
         },
         2 => {
-            try out.appendSlice(a, gen.oneOf(s, []const u8, &.{ "{ met }", "{ n + 2 > k }", "{ mood = calm or got has pelt_bag }", "{ k - n - 1 <= fee }", "{ paid and not met }" }));
+            try out.appendSlice(a, gen.oneOf(s, []const u8, &.{ "{ met }", "{ n + 2 > k }", "{ mood = calm or got has pelt_bag }", "{ k - n - 1 <= fee }", "{ paid and not met }", "{ flush or met }" }));
             try out.append(a, '\n');
             try statement(s, a, out, sections, depth + 1);
             if (gen.boolean(s)) {

@@ -1,6 +1,7 @@
 //! Expressions into terms: what the checker typed and resolved, written in
 //! postfix for the format's evaluator. A name becomes the fact, the value,
-//! the visit count or the thing it named; a constant its value; a query its
+//! the visit count or the thing it named; a constant its value; a condition
+//! what it asks; a query its
 //! arguments then the call; a builtin its call record. A visit count where a
 //! condition stands is true once it is above zero.
 
@@ -104,11 +105,13 @@ fn named(c: *Compiler, out: *Terms, e: *const ast.Expr) Error!void {
     try out.append(c.arena, switch (ref) {
         .fact => |id| .of(.fact, c.fact(id).raw()),
         .constant => |id| return constant(c, out, c.checked.consts[id.raw()].value),
+        // worked out where it is read, by what it asks
+        .condition => |id| return cond(c, out, c.checked.conditions[id.raw()].when),
         .value => |v| Term.item(c.enums[v.enumeration.raw()].raw(), @intCast(v.index)), // safe: an enumeration holds at most 256 values
         .visits => |id| .of(.fact, c.visits[id.raw()].?.raw()), // a visit count read is kept
         .thing => |th| .of(.thing, try c.b.thing(c.kinds[th.kind.raw()], th.id)),
         .role => |id| .of(.role, c.fact(id).raw()),
-        else => unreachable, // unreachable: a name in an expression is a fact, a constant, a value, a visit count, a thing or a role
+        else => unreachable, // unreachable: a name in an expression is a fact, a constant, a condition, a value, a visit count, a thing or a role
     });
 }
 

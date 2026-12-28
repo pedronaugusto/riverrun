@@ -1123,3 +1123,61 @@ test "what the compiled format cannot hold is refused where it is written: a nam
         try std.testing.expectEqualStrings("this name, with the names it is written within, is longer than a compiled story holds (256 bytes): shorten it", d.message);
     }
 }
+
+test "a named condition is what is in its braces, wherever it is read" {
+    const declared =
+        \\facts:
+        \\  coins: int   (game)
+        \\  met: bool
+        \\
+    ;
+    const reads =
+        \\== a
+        \\{ READY } Go.
+        \\* { not (READY) } Wait.
+        \\  [met = (FLUSH)]
+        \\  -> b
+        \\* { met and (FLUSH) } Leave.
+        \\  -> end
+        \\== b
+        \\{READY: Yes. | No.}
+        \\-> end
+        \\== r (rules)
+        \\= lit   when { READY }
+        \\  [met = false]
+        \\
+    ;
+    const named = "conditions:\n  ready  when { flush and not met or seen(b) }\n  flush  when { coins > 5 }\n  back   when { seen(b) }\n";
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // each name written out where it is read
+    const whole = try std.mem.replaceOwned(u8, a, try std.mem.replaceOwned(u8, a, reads, "READY", "coins > 5 and not met or seen(b)"), "FLUSH", "coins > 5");
+    const short = try std.mem.replaceOwned(u8, a, try std.mem.replaceOwned(u8, a, reads, "READY", "ready"), "FLUSH", "flush");
+    var out = try testing.compiled(gpa, a, &.{try std.mem.concat(a, u8, &.{ declared, whole })}, .{}, &.{});
+    defer out.deinit(gpa);
+    var by_name = try testing.compiled(gpa, a, &.{try std.mem.concat(a, u8, &.{ declared, named, short })}, .{}, &.{});
+    defer by_name.deinit(gpa);
+    try expect.equalSlices(u8, out.graph, by_name.graph);
+    try expect.equalSlices(u8, out.words, by_name.words);
+}
+
+test "a place seen is true once it was, by a condition's name too" {
+    const t = try Told.init(gpa, &.{
+        \\conditions:
+        \\  back   when { seen(b) }
+        \\== a
+        \\{ back } Again.
+        \\{ not back } First.
+        \\* On.
+        \\  -> b
+        \\== b
+        \\-> a
+    }, .{}, &.{}, testing.NoHost{});
+    defer t.deinit();
+    try t.session.start(.fromRaw(0), t.section("a"));
+    try t.line("First.");
+    try t.choices(&.{"On."});
+    try t.session.choose(.fromRaw(0), 0);
+    try t.line("Again.");
+}

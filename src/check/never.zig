@@ -37,8 +37,14 @@ pub fn verdict(c: *const Checker, e: *const ast.Expr) Truth {
 fn fold(c: *const Checker, e: *const ast.Expr) Truth {
     return switch (e.kind) {
         .boolean => |b| if (b) .yes else .no,
-        .name => switch (constant(c, e) orelse return .unknown) {
-            .boolean => |b| if (b) .yes else .no,
+        .name => switch (ref(c, e) orelse return .unknown) {
+            .constant => |id| switch (c.consts.items[id.raw()].value) {
+                .boolean => |b| if (b) .yes else .no,
+                .int, .text => .unknown,
+            },
+            .condition => |id| switch (c.conditions.items[id.raw()].truth) {
+                inline else => |t| @field(Truth, @tagName(t)),
+            },
             else => .unknown,
         },
         .not => |inner| switch (fold(c, inner)) {
@@ -132,11 +138,6 @@ fn ref(c: *const Checker, e: *const ast.Expr) ?sym.Ref {
     return typed.ref;
 }
 
-fn constant(c: *const Checker, e: *const ast.Expr) ?sym.Constant {
-    const r = ref(c, e) orelse return null;
-    return if (r == .constant) c.consts.items[r.constant.raw()].value else null;
-}
-
 // One thing an `and` asks of one fact.
 const Atom = struct {
     fact: sym.FactId,
@@ -152,6 +153,8 @@ const Atoms = struct {
     len: usize = 0,
 
     fn gather(a: *Atoms, c: *const Checker, e: *const ast.Expr) void {
+        // a condition by its name asks what it asks; none comes back to itself, and each is bounded
+        if (e.kind == .name) if (ref(c, e)) |r| if (r == .condition) return a.gather(c, c.conditions.items[r.condition.raw()].when);
         if (e.kind != .binary) return;
         const b = e.kind.binary;
         switch (b.op) {

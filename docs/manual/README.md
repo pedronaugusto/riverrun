@@ -21,8 +21,8 @@ one `riverrun` program that plays every chapter, with the chapters' stories besi
    whole, ids and `riverrun tag`.
 7. [The game's vocabulary](07-the-games-vocabulary.md): queries, actions and actions with outcomes, the game's
    things, and in a play what a query answers and an outcome given; then, for the programmer who wires the game,
-   the vocabulary file, `extern:`, facts the game writes, facts kept per thing, `const:`, modules, counting, and the
-   game's build.
+   the vocabulary file, `extern:`, facts the game writes, facts kept per thing, `const:`, `conditions:`, modules,
+   counting, and the game's build.
 8. [Pools](08-pools.md): candidates, the most specific, the least recently said, weights, `(pool N)`; barks, and a
    night of rooms the game plays.
 9. [Rules](09-rules.md): firing on becoming true, one at a time, a state machine, `since_changed` and `happened`,

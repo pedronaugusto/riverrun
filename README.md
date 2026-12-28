@@ -117,6 +117,16 @@ const page = riverrun.addPage(b, story.program, player, &.{b.path("story/main.ri
 b.getInstallStep().dependOn(&b.addInstallFile(page, "ferry.html").step); // zig-out/ferry.html
 ```
 
+A condition asked in more than one place has a name, and is worked out each time it is read:
+
+```
+conditions:
+  can_cross  when { coins >= fare and not flooded }
+
+== landing
+* { can_cross } Get in.
+```
+
 `riverrun graph` draws how the sections lead to one another, for Mermaid or for Graphviz, and `riverrun count` says how
 much there is to act and to translate. Both write what `river.graph.of` gives of a checked story:
 

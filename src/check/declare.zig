@@ -2,7 +2,7 @@
 //! its namespace before anything is resolved, so a file may use what a
 //! later one declares. A section's own facts, and those its registered
 //! kind declares, are named within it, after the story's own. Speakers, the expression namespace (facts, constants,
-//! queries and actions) and sections are three namespaces; a part is named
+//! conditions, queries and actions) and sections are three namespaces; a part is named
 //! within its section and a label within its section or part. A name
 //! declared twice is reported where both are.
 
@@ -41,6 +41,7 @@ pub fn run(c: *Checker) Error!void {
                 for (f.entries) |*e| try fact(c, module, scope, e, null);
             },
             .consts => |consts| for (consts) |*k| try constant(c, module, k),
+            .conditions => |conditions| for (conditions) |*k| try condition(c, module, k),
             .externs => |externs| for (externs) |*e| try external(c, module, e),
         };
     }
@@ -185,11 +186,7 @@ fn shadowed(c: *Checker, s: *const sym.Section, name: ast.Name) Error!bool {
         return true;
     };
     const hidden = c.valueNamed(s.module, name.text) orelse return false;
-    const first = switch (hidden) {
-        .fact => |id| c.facts.items[id.raw()].span,
-        .constant => |id| c.consts.items[id.raw()].span,
-        .external => |id| c.externs.items[id.raw()].span,
-    };
+    const first = declaredAt(c, hidden);
     try c.err(name.span, "`{s}` in `{s}` would hide `{s}`, declared at {f}, inside it: name one otherwise", .{ name.text, s.name, name.text, c.place(first) });
     return true;
 }
@@ -208,6 +205,14 @@ fn constant(c: *Checker, module: sym.ModuleId, k: *const ast.Const) Error!void {
     if (c.consts.items.len == sym.limits.ids) return c.err(k.name.span, "the story has more constants than {d}", .{sym.limits.ids});
     if (!try named(c, module, k.name, .{ .constant = id }, null)) return;
     try c.consts.append(c.arena, .{ .name = k.name.text, .type = t, .value = value, .module = module, .span = k.name.span });
+}
+
+// Its words are typed once every name is declared: it may read what a later file declares.
+fn condition(c: *Checker, module: sym.ModuleId, k: *const ast.Condition) Error!void {
+    const id = sym.idOf(sym.ConditionId, c.conditions.items.len);
+    if (c.conditions.items.len == sym.limits.ids) return c.err(k.name.span, "the story has more conditions than {d}", .{sym.limits.ids});
+    if (!try named(c, module, k.name, .{ .condition = id }, null)) return;
+    try c.conditions.append(c.arena, .{ .name = k.name.text, .module = module, .span = k.name.span, .when = &k.when });
 }
 
 fn external(c: *Checker, module: sym.ModuleId, e: *const ast.Extern) Error!void {
@@ -261,6 +266,15 @@ fn stamp(c: *Checker, e: *const ast.Extern, st: ast.Stamp, names: []const ?[]con
     return .{ .family = st.family.text, .keys = keys };
 }
 
+fn declaredAt(c: *const Checker, n: sym.Named) Span {
+    return switch (n) {
+        .fact => |id| c.facts.items[id.raw()].span,
+        .constant => |id| c.consts.items[id.raw()].span,
+        .condition => |id| c.conditions.items[id.raw()].span,
+        .external => |id| c.externs.items[id.raw()].span,
+    };
+}
+
 // Enters a name in the expression namespace; false when it is already there. `by` is the section that brings it.
 fn named(c: *Checker, module: sym.ModuleId, name: ast.Name, what: sym.Named, by: ?sym.SectionId) Error!bool {
     const slot = try c.value_names.map.getOrPut(c.arena, .{ .module = module, .name = name.text });
@@ -268,11 +282,7 @@ fn named(c: *Checker, module: sym.ModuleId, name: ast.Name, what: sym.Named, by:
         slot.value_ptr.* = what;
         return true;
     }
-    const first = switch (slot.value_ptr.*) {
-        .fact => |id| c.facts.items[id.raw()].span,
-        .constant => |id| c.consts.items[id.raw()].span,
-        .external => |id| c.externs.items[id.raw()].span,
-    };
+    const first = declaredAt(c, slot.value_ptr.*);
     if (by) |s| {
         const owner = c.section(s);
         const kind = if (owner.kind == .other) owner.kind.other else "section";

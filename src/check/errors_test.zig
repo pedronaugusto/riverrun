@@ -1037,7 +1037,7 @@ test "another module's names are reached qualified" {
     );
     try expect.equal(@as(usize, 0), o.diags.list.items.len);
     o.checked = try check.run(std.testing.allocator, &o.diags, files, .{});
-    try o.only(.err, 3, 3, "nothing is called `met`: no fact or constant");
+    try o.only(.err, 3, 3, "nothing is called `met`: no fact, constant or condition");
 }
 
 test "a section's own fact is named outside it where a module has the section's name and no such fact" {
@@ -1063,7 +1063,7 @@ test "a section's own fact is named outside it where a module has the section's 
     );
     try expect.equal(@as(usize, 0), o.diags.list.items.len);
     o.checked = try check.run(std.testing.allocator, &o.diags, files, .{ .kinds = &.{quest_kind} });
-    try o.only(.err, 5, 3, "nothing is called `harbour.lost`: no fact or constant");
+    try o.only(.err, 5, 3, "nothing is called `harbour.lost`: no fact, constant or condition");
 }
 
 test "a section's part is not named as a module's section is, both being `name.name`" {
@@ -1349,7 +1349,7 @@ test "what a section declares within it is `section.name` outside it, and `name`
         \\-> end
     , .{ .kinds = &.{quest_kind} });
     defer o.deinit();
-    try o.only(.err, 8, 3, "nothing is called `asked`: no fact or constant");
+    try o.only(.err, 8, 3, "nothing is called `asked`: no fact, constant or condition");
     try std.testing.expect(o.checked.?.fact("pelts.asked") != null);
 }
 
@@ -1843,7 +1843,7 @@ test "a row refused hides neither what is wrong under it nor after it" {
     , .{});
     defer o.deinit();
     try o.has(.err, 2, 1, "`{` is not closed");
-    try o.has(.err, 3, 5, "nothing is called `met2`: no fact or constant");
+    try o.has(.err, 3, 5, "nothing is called `met2`: no fact, constant or condition");
     try o.has(.err, 4, 5, "`MUM` is not a speaker: speakers come from `cast:` and `extras:`");
     try o.has(.err, 5, 1, "nothing can be indented under this line");
     try o.has(.err, 5, 4, "nothing is called `nowhere`: no section, part of this one, or label here");
@@ -1903,13 +1903,146 @@ test "every keystroke of a story reads and checks, and the whole of it is withou
     try expect.equal(@as(usize, 0), whole.diags.list.items.len);
 }
 
+test "a named condition is checked where it is declared, and what is wrong in it is said once" {
+    var o = try checkOne(
+        \\conditions:
+        \\  rich  when { gold > 3 }
+        \\  free  when { rich and yes }
+        \\== a
+        \\{ rich } Go.
+        \\{ free or rich } Stay.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 2, 16, "nothing is called `gold`: no fact, constant or condition");
+    try o.has(.err, 3, 25, "nothing is called `yes`: no fact, constant or condition");
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
+}
+
+test "a named condition is true or false, a name of its own, and never set" {
+    var o = try checkOne(
+        \\facts:
+        \\  coins: int   (game)
+        \\conditions:
+        \\  coins  when { true }
+        \\  many   when { coins + 1 }
+        \\  some   when { coins > 1 }
+        \\== a
+        \\[some = true]
+        \\{ some > 1 } Go.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 4, 3, "`coins` is declared twice: first at a.river:2:3");
+    try o.has(.err, 5, 17, "a condition is true or false; this is a number");
+    try o.has(.err, 8, 2, "`some` is a condition, worked out at each reading: it is never set");
+    try o.has(.err, 9, 3, "this is true or false, where a number is wanted");
+    try expect.equal(@as(usize, 4), o.diags.list.items.len);
+}
+
+test "a condition that comes back to itself is an error where it does" {
+    var o = try checkOne(
+        \\facts:
+        \\  met: bool   (game)
+        \\conditions:
+        \\  a  when { b }
+        \\  b  when { met and a }
+        \\  c  when { c }
+        \\== s
+        \\{ a or b or c } Go.
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 5, 21, "`b` reads `a`, which is made of `b`: a condition is made of what is known without it");
+    try o.has(.err, 6, 13, "`c` names itself: a condition is made of what is known without it");
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
+}
+
+test "who reads a named condition is held to what it reads, through the conditions it is made of" {
+    var o = try checkOne(
+        \\facts:
+        \\  rang: bool   (moment) (game)
+        \\  dark: bool   (game)
+        \\  up: bool
+        \\extern:
+        \\  owes(int) -> bool
+        \\conditions:
+        \\  alarm  when { rang and dark }
+        \\  woken  when { alarm or up }
+        \\  due    when { owes(2) }
+        \\== a
+        \\{ woken } Up.
+        \\{ due } Pay.
+        \\-> end
+        \\== r (rules)
+        \\= one   when { woken }
+        \\  [up = true]
+        \\= two   when { due }
+        \\  [up = false]
+    , .{});
+    defer o.deinit();
+    try o.has(.err, 12, 3, "`woken` reads `rang`, which only rules and quests see: `a` would never see it");
+    try o.has(.err, 18, 16, "`due` asks `owes`, and is read by a rule, which wakes only when what it reads changes: declare what `owes` reads, `(reads …)`");
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
+}
+
+test "what can never hold is seen through a condition's name" {
+    var o = try checkOne(
+        \\facts:
+        \\  spot: one of stairs, piano   (game)
+        \\conditions:
+        \\  at_piano  when { spot = piano }
+        \\  nowhere   when { at_piano and spot = stairs }
+        \\== a
+        \\* { nowhere } Neither.
+        \\  -> end
+        \\* { at_piano and spot = stairs } Both.
+        \\  -> end
+        \\-> end
+    , .{});
+    defer o.deinit();
+    try o.has(.warning, 7, 5, "this choice can never be offered: its condition can never hold");
+    try o.has(.warning, 9, 5, "this choice can never be offered: its condition can never hold");
+    try expect.equal(@as(usize, 2), o.diags.list.items.len);
+}
+
+test "conditions are made of one another so deep and so large, and no more, in whatever order they stand" {
+    const gpa = std.testing.allocator;
+    for ([_]bool{ false, true }) |backwards| {
+        for ([_]usize{ 16, 17 }) |deep| {
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(gpa);
+            try text.appendSlice(gpa, "facts:\n  met: bool   (game)\nconditions:\n");
+            for (0..deep) |i| {
+                const n = if (backwards) deep - 1 - i else i;
+                if (n == 0) try text.appendSlice(gpa, "  c0 when { met }\n") else try text.print(gpa, "  c{d} when {{ c{d} }}\n", .{ n, n - 1 });
+            }
+            try text.print(gpa, "== a\n{{ c{d} }} Go.\n-> end\n", .{deep - 1});
+            var o = try checkOne(text.items, .{});
+            defer o.deinit();
+            try expect.equal(deep - 16, o.diags.list.items.len);
+            if (deep == 17) try std.testing.expectEqualStrings("conditions are made of one another more than 16 deep here: a fact can keep one of them", o.diags.list.items[0].message);
+        }
+    }
+    // each twice the one before it: c0 is 1 term, and c9 2^10 of them and what joins them
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    try text.appendSlice(gpa, "facts:\n  met: bool   (game)\nconditions:\n  c0 when { met }\n");
+    for (1..16) |n| try text.print(gpa, "  c{d} when {{ c{d} and c{d} }}\n", .{ n, n - 1, n - 1 });
+    try text.appendSlice(gpa, "== a\n{ c15 } Go.\n-> end\n");
+    var o = try checkOne(text.items, .{});
+    defer o.deinit();
+    // 1, then 2n + 3: 5, 13, 29, 61, 125, 253, 509, 1021, and 2045 is past it
+    try o.only(.err, 13, 3, "`c9` comes to 2045 terms with the conditions it reads written out, more than 1024: a fact can keep part of it");
+}
+
 test "any bytes read are checked, never crash" {
     const shakedown = @import("shakedown");
     try shakedown.check(std.testing.allocator, {}, struct {
         fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [512]u8 = undefined;
             const bytes = shakedown.gen.mutated(case.source, &input, &.{
-                "facts:\n  met: bool\n== a\n{ met }\n  Go.\n{ else }\n  -> b\n* { met } Stay.\n  -> a\n== b\n-> end\n",
+                "facts:\n  met: bool\nconditions:\n  m when { met }\n  n when { m or met }\n== a\n{ n }\n  Go.\n{ else }\n  -> b\n* { met } Stay.\n  -> a\n== b\n-> end\n",
                 "cast:\n  mum  \"Mum\"\n== q (pool 2)\n= one   when { seen(q) > 1 }   MUM: Go {seq: a | b}. ^k\n  [x += 1]\n= two\n  -> q ->\n",
                 "== a\n- (x) * Go.\n  -> x\n{ x: -> b | <- }\n== a\n== \n= \n  [b = 1]\n~ x\n->> y\n",
             });

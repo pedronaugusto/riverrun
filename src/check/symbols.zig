@@ -19,6 +19,7 @@ pub const ModuleId = aegis.id.Id(enum { module }, u16);
 pub const SpeakerId = aegis.id.Id(enum { speaker }, u16);
 pub const FactId = aegis.id.Id(enum { fact }, u16);
 pub const ConstId = aegis.id.Id(enum { constant }, u16);
+pub const ConditionId = aegis.id.Id(enum { condition }, u16);
 pub const ExternId = aegis.id.Id(enum { external }, u16);
 pub const EnumId = aegis.id.Id(enum { enumeration }, u16);
 pub const SectionId = aegis.id.Id(enum { section }, u16);
@@ -39,6 +40,10 @@ pub const limits = struct {
     pub const pick = @import("riverrun").story.max_pick;
     /// Anything numbered by a 16-bit id: speakers, sections, labels, visit counts.
     pub const ids = std.math.maxInt(u16);
+    /// How deep conditions are made of one another.
+    pub const condition_depth = 16;
+    /// The terms one condition comes to, those it reads written out: it is worked out whole at each reading.
+    pub const condition_terms = 1024;
 };
 
 // ---------------------------------------------------------------- types
@@ -118,6 +123,27 @@ pub const Fact = struct {
     within: bool = false,
     /// One of the things its section is about, given when the section starts: `(role)`.
     role: bool = false,
+};
+
+/// A condition the story reads by its name: worked out at each reading, as the words in its braces would be there.
+pub const Condition = struct {
+    name: []const u8,
+    module: ModuleId,
+    span: Span,
+    /// The words in its braces, in the story's tree.
+    when: *const ast.Expr,
+    /// Whether it can be read: not before it is checked, nor where something in it was refused.
+    state: enum { unread, open, refused, ready } = .unread,
+    /// What it is in every run where it gives a value.
+    truth: enum { yes, no, unknown } = .unknown,
+    /// How many conditions deep it is made of others: 1 where it reads none.
+    depth: u8 = 1,
+    /// The terms it comes to at most, those of the conditions it reads written out.
+    terms: u32 = 0,
+    /// The first thing in it only what watches conditions sees: a moment by its name, `since_changed`, `happened`.
+    watches: ?[]const u8 = null,
+    /// The first query in it that does not declare what it reads, which nothing that watches it can ask.
+    asks: ?ExternId = null,
 };
 
 pub const Constant = union(enum) { boolean: bool, int: i64, text: []const u8 };
@@ -269,6 +295,7 @@ pub const Ref = union(enum) {
     speaker: SpeakerId,
     fact: FactId,
     constant: ConstId,
+    condition: ConditionId,
     query: ExternId,
     action: ExternId,
     value: Value,
@@ -346,7 +373,7 @@ pub fn Names(comptime V: type) type {
 }
 
 /// What shares the expression namespace: a name in a condition or an effect is one of these.
-pub const Named = union(enum) { fact: FactId, constant: ConstId, external: ExternId };
+pub const Named = union(enum) { fact: FactId, constant: ConstId, condition: ConditionId, external: ExternId };
 
 /// An id from a table position the checker just appended.
 pub fn idOf(comptime Id: type, index: usize) Id {

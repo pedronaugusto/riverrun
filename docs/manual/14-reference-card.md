@@ -51,6 +51,9 @@ facts:
 const:
   fare = 2                                              // a value every run shares
 
+conditions:
+  can_cross   when { coins >= fare and not asked }      // a condition, read by its name: `{ can_cross }`
+
 extern:
   crossings_left() -> int                               // a query
   pay(int)                                              // an action
@@ -187,6 +190,10 @@ ADA: Mind how you go. ^cx3yhv
 | `riverrun check [--release] FILE…` | checks the story as the game's build does, and prints every problem, or nothing; `--release` needs every id too |
 | `riverrun tag [--check] FILE…` | writes an id at the end of every line and choice without one, and prints each file it changed; `--check` changes nothing and lists them |
 | `riverrun play [options] FILE…` | plays the story, in the terminal, or from a script, writing a transcript |
+| `riverrun translate --to PATH [--locale TAG] FILE…` | writes a language's file for a translator, or brings it up to date with the story |
+| `riverrun page --player PATH --to PATH FILE…` | writes the story as one HTML file a reader plays in a browser; the game's build runs it |
+| `riverrun graph [--as dot\|mermaid] FILE…` | prints how the sections lead to one another |
+| `riverrun count FILE…` | prints how many lines, choices and words there are, by who says them and where |
 | `riverrun compile --graph PATH --words PATH [--release] FILE…` | what the game's build runs: checks, then writes the compiled story |
 | `riverrun COMMAND --help` | the command's options, with examples |
 
@@ -310,6 +317,7 @@ declaration = "version:" int
             | "extras:" words { "," words }
             | "facts" [ "(" name ")" ] ":" NL { IND fact NL }
             | "const:" NL { IND name "=" ( int | quoted | "true" | "false" ) NL }
+            | "conditions:" NL { IND name "when" "{" expr "}" NL }
             | "extern:" NL { IND extern NL }
 fact        = name [ "(" ( name | "one of" list ) ")" ] ":" type { "(game)" | "(clock)" | "(moment)" | "(role)" }
 type        = "bool" | "int" [ "from" int "to" int ] | "text" | "one of" list | "set of" list | "ref of" name
