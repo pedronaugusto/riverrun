@@ -74,8 +74,7 @@ pub fn untranslated(arena: Allocator, s: Source) error{OutOfMemory}![]const Entr
     }
     // a package's own words, written nowhere in the story's files
     for (0..s.words.len()) |i| {
-        // glint-ignore: Z026 -- words whose id no line can have are no line's
-        const id = story.lineId(s.words.at(@intCast(i)).id_text) catch continue; // safe: below a u32 count
+        const id = idOf(s.words.at(@intCast(i)).id_text) orelse continue; // safe: below a u32 count
         if ((try listed.getOrPut(arena, id)).found_existing) continue;
         try out.append(arena, try entryOf(arena, s, &uses, id, .none) orelse continue);
     }
@@ -142,8 +141,7 @@ pub fn table(gpa: Allocator, diags: *syntax.Diagnostics, s: Source, file: *const
     };
     for (0..lines.len) |i| {
         const at = s.words.at(@intCast(i)); // safe: below a u32 count
-        // glint-ignore: Z026 -- words whose id no line can have are no line's
-        const id = story.lineId(at.id_text) catch continue;
+        const id = idOf(at.id_text) orelse continue;
         const said = words.get(id) orelse blk: {
             try h.lacks(id, .none);
             break :blk at.template;
@@ -344,7 +342,7 @@ const Holding = struct {
     }
 
     fn lineOf(h: *const Holding, id_text: []const u8) ?LineId {
-        const id = story.lineId(id_text) catch return null;
+        const id = idOf(id_text) orelse return null;
         const have = h.s.words.idText(id) orelse return null;
         return if (std.mem.eql(u8, have, id_text)) id else null;
     }
@@ -440,6 +438,13 @@ const Holding = struct {
         try h.unfinished(at, "{s} has no words for this (`{s}`): `riverrun translate` adds it", .{ path, text });
     }
 };
+
+/// The id of the line `id_text` names: null for a text whose hash is the one no line has.
+fn idOf(id_text: []const u8) ?LineId {
+    return story.lineId(id_text) catch |err| switch (err) {
+        error.LineIdZero => null,
+    };
+}
 
 fn among(list: []const []const u8, word: []const u8) bool {
     for (list) |w| if (std.mem.eql(u8, w, word)) return true;

@@ -4,6 +4,7 @@
 //! ready the moment it is opened.
 
 const std = @import("std");
+const aegis = @import("aegis");
 const facts = @import("../facts.zig");
 const format = @import("format.zig");
 const tables = @import("tables.zig");
@@ -134,8 +135,8 @@ pub const Story = struct {
         const c = s.g.get(.cast, id.raw());
         return .{
             .name = s.str(c.name),
-            .display = model.LineId.fromRaw(c.display) catch unreachable, // glint-ignore: Z026 -- validated nonzero
-            .relation = if (c.relation == 0) null else model.LineId.fromRaw(c.relation) catch unreachable, // glint-ignore: Z026 -- nonzero here
+            .display = model.LineId.fromRaw(c.display) catch aegis.assert.never("a validated display name is a line"),
+            .relation = if (c.relation == 0) null else model.LineId.fromRaw(c.relation) catch aegis.assert.never("a relation of 0 is none"),
             .tags = c.tags,
             .extra = c.extra == 1,
         };
@@ -278,7 +279,7 @@ pub const Story = struct {
 
     pub fn text(s: *const Story, id: model.TextId) model.Text {
         const t = s.g.get(.texts, id.raw());
-        return .{ .line = model.LineId.fromRaw(t.line) catch unreachable, .slots = t.slots }; // glint-ignore: Z026 -- validated nonzero
+        return .{ .line = model.LineId.fromRaw(t.line) catch aegis.assert.never("a validated text is a line"), .slots = t.slots };
     }
 
     pub fn slot(s: *const Story, i: u32) model.Slot {

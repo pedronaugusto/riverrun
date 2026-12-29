@@ -273,8 +273,8 @@ pub fn add(w: *Watch, terms: Range, user: u32, f: For) Error!CondId {
     const id: u32 = if (reuse) w.free.items[w.free.items.len - 1] else @intCast(w.conds.items.len); // safe: checked above
     // a condition that is not added leaves no mark past the last that was
     errdefer if (!reuse) {
-        w.marked.resize(w.gpa, w.conds.items.len, false) catch unreachable; // glint-ignore: Z026 -- shrinking takes no memory
-        w.unseen.resize(w.gpa, w.conds.items.len, false) catch unreachable; // glint-ignore: Z026 -- shrinking takes no memory
+        w.marked.resize(w.gpa, w.conds.items.len, false) catch aegis.assert.never("a bit set shrinks without memory");
+        w.unseen.resize(w.gpa, w.conds.items.len, false) catch aegis.assert.never("a bit set shrinks without memory");
     };
     if (!reuse) {
         try w.conds.ensureUnusedCapacity(w.gpa, 1);
@@ -509,7 +509,7 @@ fn markChanged(w: *Watch) Error!void {
         var marks = logged;
         while (marks.next()) |m| try w.changedOne(m.fact, m.key, before);
     } else {
-        const changed = w.watcher.take(changes, w.changed) catch unreachable; // glint-ignore: Z026 -- `changed` holds the whole interest
+        const changed = w.watcher.take(changes, w.changed) catch aegis.assert.never("`changed` holds the whole interest");
         for (changed) |f| try w.changedOne(f, null, before);
     }
     for (w.bumped.items) |b| {

@@ -24,6 +24,7 @@
 //! in a mark is its own: a brace or a bar there is a byte of a value.
 
 const std = @import("std");
+const aegis = @import("aegis");
 const expect = @import("shakedown").expect;
 const format = @import("format.zig");
 
@@ -312,7 +313,7 @@ fn renderSlot(t: []const u8, i: *usize, resolver: anytype, w: *std.Io.Writer, em
     i.* += 1;
     const start = i.*;
     while (std.ascii.isDigit(t[i.*])) i.* += 1;
-    const index = std.fmt.parseInt(u8, t[start..i.*], 10) catch unreachable; // glint-ignore: Z026 -- validated
+    const index = std.fmt.parseInt(u8, t[start..i.*], 10) catch aegis.assert.never("a validated slot's index is a u8");
     if (t[i.*] == '}') {
         i.* += 1;
         if (emit) try resolver.value(index, w);
