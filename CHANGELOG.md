@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Breaking
 
 - A bracket among a line's or a choice's words is a mark, where it was words: `He said [sic] so.` reports a mark never
@@ -70,6 +72,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `riverrun-compiler`'s `translate`: `untranslated`, `update` and `table`, and `translate.po`, the reader and writer of
   the files; `Manuscript.translation`, `Manuscript.table` and `Manuscript.update`.
 - `compile.Compiler.Where.lines`: where each line of the string table is written.
+
+### Changed
+
+- Pins aegis 0.7.0, xenoglyph 0.8.0, strand 0.19.0 and ensign 0.6.0.
 
 ### Fixed
 
