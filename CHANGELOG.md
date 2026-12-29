@@ -8,8 +8,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - A bracket among a line's or a choice's words is a mark, where it was words: `He said [sic] so.` reports a mark never
   ended, and `\[sic\]` writes the brackets a player reads. A tag's value that ends in `/` is quoted.
-- `how_many` is riverrun's, so no query takes the name; `story.Term.Op` and `check.symbols.Ref` have a member
-  `how_many`, which a `switch` that lists them all names.
+- `how_many` is riverrun's, so no query takes the name; `story.Term.Op` (`story.format.Term.Op`) and
+  `check.symbols.Ref` have a member `how_many`, which a `switch` that lists them all names.
+- `addCheck` in `build.zig` (`build.zig.addCheck`) takes `translations` among its options, with a default.
 - The compiled format is version 4 (`story.format.major`): a template holds marks, `[` and `]` that are words are
   escaped in it, and a term counts a set. A story of an earlier version is refused as `UnsupportedVersion` and compiled
   again. What a player saved is not: a save made with the story as it was loads into the same story compiled again.
