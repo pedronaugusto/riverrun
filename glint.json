@@ -1,4 +1,5 @@
 {
+  "profile": "strict",
   "paths": ["test/twins.zig"],
   "test_support": ["src/testing/**", "test/twins.zig"],
   "seams": [
