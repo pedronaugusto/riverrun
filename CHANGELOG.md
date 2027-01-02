@@ -4,6 +4,20 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `saved`: the `Reader` and the `Writer` of saved bytes that facts and flows are saved with, for a package that keeps
+  saves of its own. A count is checked against a limit and the bytes that are left before memory is reserved for it.
+
+### Changed
+
+- Pins strand 0.21.0 and ensign 0.7.0.
+
+### Fixed
+
+- A count in a snapshot of facts that the bytes after it could not hold is refused (`Truncated`) before memory is
+  reserved for it.
+
 ## [0.3.0] - 2026-12-29
 
 ### Breaking

@@ -1071,3 +1071,84 @@ test "a builtin is answered by the package that owns it, and nothing else" {
     try t.session.start(.fromRaw(0), t.section("journal"));
     try t.expectLine(0, "Too late.");
 }
+
+// A scene, or a pool, for each way a flow is saved: a line in hand with its slots, choices on offer, effects reached
+// from a choice, a line, other effects and a section's or a candidate's start, effects half handed over, and a call.
+fn everyPlace() !testing.Built {
+    var b: Builder = try .init(gpa);
+    defer b.deinit();
+    const life = try b.scope("life");
+    const gold = try b.fact(.{ .name = "gold", .scope = life, .kind = .int });
+    const answers = try b.enumeration(&.{ "yes", "no" });
+    const persuaded = try b.fact(.{ .name = "persuaded", .scope = life, .kind = .one_of, .enumeration = answers });
+    const persuade = try b.externFn("persuade", &.{.{ .kind = .int }}, .{ .kind = .one_of, .enumeration = answers }, true);
+    const more = struct {
+        fn more(to: *Builder, fact: facts.FactId, by: i64, next: ?story.NodeId) !story.NodeId {
+            return to.node(.{ .step = .{ .effects = .{ .effects = try to.effectList(&.{.{ .change = .{ .fact = fact, .by = try to.expr(&.{.of(.int, try to.int(by))}) } }}), .next = next } } });
+        }
+    }.more;
+
+    b.enter(try testing.scene(&b, "short"), try say(&b, "short", "Short.", null));
+    const count = try b.text(try b.line("count", "{0:One|Two|Three}, with {1}."), &.{
+        .{ .kind = .sequence, .arity = 3, .state = try b.state("count") },
+        .{ .kind = .value, .expr = try b.expr(&.{.of(.fact, gold.raw())}) },
+    });
+    b.enter(try testing.scene(&b, "count"), try b.node(.{ .step = .{ .line = .{ .text = count, .next = try say(&b, "found", "Found.", null) } } }));
+    b.enter(try testing.scene(&b, "ask"), try say(&b, "well", "Well?", try b.node(.{ .step = .{ .choices = .{ .choices = try b.choiceList(&.{
+        .{ .text = try testing.words(&b, "yes", "Yes"), .visits = try b.visits("yes"), .target = try say(&b, "good", "Good.", null) },
+        .{ .text = try testing.words(&b, "no", "No"), .visits = try b.visits("no"), .target = try more(&b, gold, 2, null) },
+    }) } } })));
+    b.enter(try testing.scene(&b, "talk"), try say(&b, "asked", "Asked.", try b.node(.{ .step = .{ .effects = .{ .effects = try b.effectList(&.{
+        .{ .change = .{ .fact = gold, .by = try b.expr(&.{.of(.int, try b.int(3))}) } },
+        .{ .call = .{ .action = persuade, .args = try b.expr(&.{.of(.int, try b.int(12))}), .result = persuaded } },
+    }) } } })));
+    b.enter(try testing.scene(&b, "pay"), try say(&b, "paid", "Paid.", try more(&b, gold, 4, try more(&b, gold, 5, null))));
+    b.enter(try testing.scene(&b, "give"), try more(&b, gold, 6, null));
+    const bark = try b.section(.{ .name = "bark", .kind = .pool, .visits = try b.visits("bark") });
+    try b.candidate(bark, .{ .name = "only", .entry = try more(&b, gold, 7, null), .visits = try b.visits("bark.only"), .seen = try b.state("bark.only") });
+    const wake = try b.section(.{ .name = "wake", .kind = .pool, .pick = 2, .visits = try b.visits("wake") });
+    try b.candidate(wake, .{ .name = "one", .entry = try say(&b, "one", "One.", null), .visits = try b.visits("wake.one"), .seen = try b.state("wake.one") });
+    try b.candidate(wake, .{ .name = "two", .when = try b.expr(&.{.of(.true, 0)}), .entry = try say(&b, "two", "Two.", null), .visits = try b.visits("wake.two"), .seen = try b.state("wake.two") });
+    b.enter(try testing.scene(&b, "evening"), try say(&b, "come", "They come.", try b.node(.{ .step = .{ .call = .{ .section = wake, .next = try say(&b, "gone", "They go.", null) } } })));
+    return testing.finish(&b, gpa);
+}
+
+test "flows are saved as 0.3.0 saved them, and what 0.3.0 saved is restored" {
+    const released = @embedFile("testdata/flows-0.3.0.bin");
+    var persuader: Persuader = .{};
+    const t = try Told.init(gpa, try everyPlace(), &persuader, Persuader.impls);
+    defer t.deinit();
+    const s = &t.session;
+    // flow 0 is never started; each other is left after as many steps as it says
+    for ([_]struct { []const u8, usize }{ .{ "short", 2 }, .{ "count", 1 }, .{ "ask", 2 }, .{ "ask", 2 }, .{ "talk", 1 }, .{ "talk", 2 }, .{ "pay", 2 }, .{ "give", 0 }, .{ "bark", 0 }, .{ "evening", 2 } }, 1..) |told, flow| {
+        try s.start(.fromRaw(@intCast(flow)), t.section(told[0])); // safe: below max_flows
+        for (0..told[1]) |_| _ = try s.next(.fromRaw(@intCast(flow))); // safe: as above
+    }
+    try s.choose(.fromRaw(4), 1);
+    const saved = try s.saveCursors(gpa);
+    defer gpa.free(saved);
+    // but for the story's hash, which is of the story's own format
+    const hash = "RRFLOWS\x00".len + @sizeOf(u16);
+    const rest = hash + @sizeOf(u64);
+    try std.testing.expectEqualSlices(u8, released[0..hash], saved[0..hash]);
+    try std.testing.expectEqualSlices(u8, released[rest..], saved[rest..]);
+
+    const again = try Told.init(gpa, try everyPlace(), &persuader, Persuader.impls);
+    defer again.deinit();
+    const report = try again.session.restoreCursors(gpa, released);
+    try expect.equal(@as(u8, 0), report.moved + report.lost + report.dropped + report.released);
+    const resaved = try again.session.saveCursors(gpa);
+    defer gpa.free(resaved);
+    try std.testing.expectEqualSlices(u8, released[rest..], resaved[rest..]);
+    try expect.failure(error.FlowNotStarted, again.session.next(.fromRaw(0)));
+    try again.expectEnd(1);
+    try std.testing.expectEqualStrings("One, with 0.", (try again.session.held(.fromRaw(2))).?.text);
+    try again.expectLine(2, "Found.");
+    try expect.equal(@as(usize, 2), (try again.session.next(.fromRaw(3))).choices.len);
+    for ([_]struct { u8, i64 }{ .{ 4, 2 }, .{ 5, 3 }, .{ 7, 5 }, .{ 8, 6 }, .{ 9, 7 } }) |given| {
+        try expect.equal(given[1], (try again.session.next(.fromRaw(given[0]))).effects[0].change.by);
+    }
+    try expect.equal(@as(i64, 12), (try again.session.next(.fromRaw(6))).action.call.args[0].int);
+    try again.expectLine(10, "Two."); // "One." is the line it held
+    try again.expectLine(10, "They go.");
+}

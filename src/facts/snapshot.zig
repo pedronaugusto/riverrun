@@ -32,6 +32,8 @@ const expect = @import("shakedown").expect;
 const value = @import("value.zig");
 const schema_ = @import("schema.zig");
 const Memory = @import("memory.zig").Memory;
+const Reader = @import("../saved.zig").Reader;
+const Writer = @import("../saved.zig").Writer;
 
 const FactId = value.FactId;
 const ScopeId = value.ScopeId;
@@ -59,6 +61,10 @@ pub const Error = error{
     NotUtf8,
     DuplicateFact,
 };
+
+// What reading the bytes gives: one that runs out is `Truncated` to who asked for the restore, and a count over its
+// limit is named where it is read.
+const ReadError = Error || error{TooShort};
 
 /// A fact as saved: values by name, so a restore can match them to the story it is restored under.
 pub const Saved = struct {
@@ -127,39 +133,40 @@ pub fn write(m: *const Memory, w: *std.Io.Writer, scope: ScopeId, story_hash: u6
 }
 
 /// `write`, with refs to things a story names saved by their ids.
-pub fn writeNamed(m: *const Memory, w: *std.Io.Writer, scope: ScopeId, story_hash: u64, names: RefNames) std.Io.Writer.Error!void {
-    try w.writeAll(magic);
-    try w.writeInt(u16, version, .little);
-    try w.writeInt(u16, 0, .little);
-    try w.writeInt(u64, story_hash, .little);
-    try str(w, m.schema.scopes[scope.raw()]);
+pub fn writeNamed(m: *const Memory, out: *std.Io.Writer, scope: ScopeId, story_hash: u64, names: RefNames) std.Io.Writer.Error!void {
+    const w: Writer = .{ .out = out };
+    try w.bytes(magic);
+    try w.int(u16, version);
+    try w.int(u16, 0);
+    try w.int(u64, story_hash);
+    try w.text(u16, m.schema.scopes[scope.raw()]);
     var count: u32 = 0;
     var keyed: u32 = 0;
     for (m.schema.facts) |d| if (isSaved(d, scope)) {
         if (d.key == .none) count += 1 else keyed += 1;
     };
-    try w.writeInt(u32, count, .little);
+    try w.int(u32, count);
     for (m.schema.facts, m.values) |d, v| {
         if (!isSaved(d, scope) or d.key != .none) continue;
-        try str(w, d.name);
-        try w.writeByte(@backingInt(d.kind));
+        try w.text(u16, d.name);
+        try w.int(u8, @backingInt(d.kind));
         try writeValue(w, d, v, names);
     }
-    try w.writeInt(u32, keyed, .little);
+    try w.int(u32, keyed);
     for (m.schema.facts, m.keyed) |d, map| {
         if (!isSaved(d, scope) or d.key == .none) continue;
-        try str(w, d.name);
-        try w.writeByte(@backingInt(d.kind));
+        try w.text(u16, d.name);
+        try w.int(u8, @backingInt(d.kind));
         var held: u32 = 0;
         for (map.values()) |k| held += @intFromBool(!k.value.eql(d.start()));
-        try w.writeInt(u32, held, .little);
+        try w.int(u32, held);
         for (map.keys(), map.values()) |key, k| {
             if (k.value.eql(d.start())) continue;
             switch (d.key) {
                 .ref => |kind| try writeRef(w, kind, key, names),
                 .items => |items| {
-                    try w.writeByte(2);
-                    try str(w, items[@intCast(key)]); // safe: a key of items is an item's index
+                    try w.int(u8, 2);
+                    try w.text(u16, items[@intCast(key)]); // safe: a key of items is an item's index
                 },
                 .none => unreachable, // unreachable: skipped above
             }
@@ -168,39 +175,34 @@ pub fn writeNamed(m: *const Memory, w: *std.Io.Writer, scope: ScopeId, story_has
     }
 }
 
-fn writeValue(w: *std.Io.Writer, d: schema_.Decl, v: Value, names: RefNames) std.Io.Writer.Error!void {
+fn writeValue(w: Writer, d: schema_.Decl, v: Value, names: RefNames) std.Io.Writer.Error!void {
     switch (v) {
-        .boolean => |x| try w.writeByte(@intFromBool(x)),
-        .int => |x| try w.writeInt(i64, x, .little),
-        .one_of => |x| try str(w, d.items[x]),
+        .boolean => |x| try w.int(u8, @intFromBool(x)),
+        .int => |x| try w.int(i64, x),
+        .one_of => |x| try w.text(u16, d.items[x]),
         .set_of => |x| {
-            try w.writeInt(u16, @intCast(x.count()), .little); // safe: at most max_items
+            try w.count(u16, x.count());
             var it = x.iterator(.{});
-            while (it.next()) |i| try str(w, d.items[i]);
+            while (it.next()) |i| try w.text(u16, d.items[i]);
         },
-        .text => |x| try str(w, x),
+        .text => |x| try w.text(u16, x),
         .ref => |x| try writeRef(w, d.ref_kind, x, names),
     }
 }
 
-fn writeRef(w: *std.Io.Writer, kind: []const u8, handle: u64, names: RefNames) std.Io.Writer.Error!void {
+fn writeRef(w: Writer, kind: []const u8, handle: u64, names: RefNames) std.Io.Writer.Error!void {
     if (names.idOf(names.user, kind, handle)) |id| {
-        try w.writeByte(1);
-        try str(w, id);
+        try w.int(u8, 1);
+        try w.text(u16, id);
     } else {
-        try w.writeByte(0);
-        try w.writeInt(u64, handle, .little);
+        try w.int(u8, 0);
+        try w.int(u64, handle);
     }
 }
 
 // Whether a snapshot of `scope` holds the fact: a moment is never saved, since it is over by the next step.
 fn isSaved(d: schema_.Decl, scope: ScopeId) bool {
     return d.scope.eql(scope) and d.role != .moment;
-}
-
-fn str(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
-    try w.writeInt(u16, @intCast(s.len), .little); // safe: names and texts are bounded below 64 KiB
-    try w.writeAll(s);
 }
 
 /// Reads a snapshot of `scope` and restores it into `m`. The report's names are borrowed from `bytes`.
@@ -210,21 +212,24 @@ pub fn read(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, story_hash: u6
 
 /// `read`, with refs saved by their ids given the host's handles for them.
 pub fn readNamed(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, story_hash: u64, bytes: []const u8, names: RefNames) Error!Report {
-    var c: Cursor = .{ .bytes = bytes };
-    if (!std.mem.eql(u8, try c.take(magic.len), magic)) return error.BadMagic;
-    if (try c.int(u16) != version) return error.UnsupportedVersion;
-    _ = try c.int(u16);
-    const hash = try c.int(u64);
-    if (!std.mem.eql(u8, try c.str(value.max_name, error.NameTooLong), m.schema.scopes[scope.raw()])) return error.WrongScope;
-    const count = try c.int(u32);
-    if (count > value.max_facts) return error.TooManyFacts;
-    const saved = try arena.alloc(Saved, count);
-    for (saved) |*s| s.* = try c.fact(arena);
-    const keyed_count = try c.int(u32);
-    if (keyed_count > value.max_facts) return error.TooManyFacts;
-    const keyed = try arena.alloc(SavedKeyed, keyed_count);
-    for (keyed) |*k| k.* = try c.keyedFact(arena);
-    if (c.at != bytes.len) return error.TrailingBytes;
+    return readScope(m, arena, scope, story_hash, bytes, names) catch |err| switch (err) {
+        error.TooShort => error.Truncated,
+        else => |e| e,
+    };
+}
+
+fn readScope(m: *Memory, arena: std.mem.Allocator, scope: ScopeId, story_hash: u64, bytes: []const u8, names: RefNames) ReadError!Report {
+    var r: Reader = .{ .bytes = bytes };
+    if (!std.mem.eql(u8, try r.take(magic.len), magic)) return error.BadMagic;
+    if (try r.int(u16) != version) return error.UnsupportedVersion;
+    _ = try r.int(u16);
+    const hash = try r.int(u64);
+    if (!std.mem.eql(u8, try readName(&r), m.schema.scopes[scope.raw()])) return error.WrongScope;
+    const saved = try arena.alloc(Saved, r.count(u32, value.max_facts, fact_bytes) catch |err| return over(err, error.TooManyFacts));
+    for (saved) |*s| s.* = try readFact(&r, arena);
+    const keyed = try arena.alloc(SavedKeyed, r.count(u32, value.max_facts, keyed_bytes) catch |err| return over(err, error.TooManyFacts));
+    for (keyed) |*k| k.* = try readKeyedFact(&r, arena);
+    if (r.left() > 0) return error.TrailingBytes;
     return restoreSaved(m, arena, scope, hash == story_hash, saved, keyed, names);
 }
 
@@ -391,81 +396,77 @@ fn matched(arena: std.mem.Allocator, d: schema_.Decl, name: []const u8, saved: S
     }
 }
 
-const Cursor = struct {
-    bytes: []const u8,
-    at: usize = 0,
+// The fewest bytes each can take: a name's or a text's length, and the smallest kind, form and value.
+const name_bytes = 2;
+const fact_bytes = name_bytes + 2;
+const keyed_bytes = name_bytes + 1 + 4;
+const key_bytes = 1 + name_bytes + 1;
 
-    fn take(c: *Cursor, n: usize) Error![]const u8 {
-        if (c.bytes.len - c.at < n) return error.Truncated;
-        defer c.at += n;
-        return c.bytes[c.at..][0..n];
-    }
+// A count refused, where one over its limit is `too_many`.
+fn over(err: Reader.Error, too_many: Error) ReadError {
+    return switch (err) {
+        error.TooShort => |e| e,
+        error.TooMany => too_many,
+    };
+}
 
-    fn int(c: *Cursor, comptime T: type) Error!T {
-        return std.mem.readInt(T, (try c.take(@sizeOf(T)))[0..@sizeOf(T)], .little);
-    }
+fn readText(r: *Reader, max: usize, too_long: Error) ReadError![]const u8 {
+    const s = r.text(u16, max) catch |err| return over(err, too_long);
+    if (!std.unicode.utf8ValidateSlice(s)) return error.NotUtf8;
+    return s;
+}
 
-    fn str(c: *Cursor, max: usize, too_long: Error) Error![]const u8 {
-        const len = try c.int(u16);
-        if (len > max) return too_long;
-        const s = try c.take(len);
-        if (!std.unicode.utf8ValidateSlice(s)) return error.NotUtf8;
-        return s;
-    }
+fn readName(r: *Reader) ReadError![]const u8 {
+    return readText(r, value.max_name, error.NameTooLong);
+}
 
-    fn fact(c: *Cursor, arena: std.mem.Allocator) Error!Saved {
-        const name = try c.str(value.max_name, error.NameTooLong);
-        const kind = std.enums.fromInt(Kind, try c.int(u8)) orelse return error.BadKind;
-        return .{ .name = name, .value = try c.savedValue(arena, kind) };
-    }
+fn readFact(r: *Reader, arena: std.mem.Allocator) ReadError!Saved {
+    const name = try readName(r);
+    const kind = std.enums.fromInt(Kind, try r.int(u8)) orelse return error.BadKind;
+    return .{ .name = name, .value = try readValue(r, arena, kind) };
+}
 
-    fn keyedFact(c: *Cursor, arena: std.mem.Allocator) Error!SavedKeyed {
-        const name = try c.str(value.max_name, error.NameTooLong);
-        const kind = std.enums.fromInt(Kind, try c.int(u8)) orelse return error.BadKind;
-        const n = try c.int(u32);
-        if (n > value.max_keys) return error.TooManyKeys;
-        // each key takes at least two bytes, so a count past what is left is refused before anything is allocated
-        if (n > (c.bytes.len - c.at) / 2) return error.Truncated;
-        const keys = try arena.alloc(@typeInfo(@FieldType(SavedKeyed, "keys")).pointer.child, n);
-        for (keys) |*k| k.* = .{ .key = try c.key(), .value = try c.savedValue(arena, kind) };
-        return .{ .name = name, .kind = kind, .keys = keys };
-    }
+fn readKeyedFact(r: *Reader, arena: std.mem.Allocator) ReadError!SavedKeyed {
+    const name = try readName(r);
+    const kind = std.enums.fromInt(Kind, try r.int(u8)) orelse return error.BadKind;
+    const n = r.count(u32, value.max_keys, key_bytes) catch |err| return over(err, error.TooManyKeys);
+    const keys = try arena.alloc(@typeInfo(@FieldType(SavedKeyed, "keys")).pointer.child, n);
+    for (keys) |*k| k.* = .{ .key = try readKey(r), .value = try readValue(r, arena, kind) };
+    return .{ .name = name, .kind = kind, .keys = keys };
+}
 
-    // A key as written: `0` and a handle, `1` and an id, or `2` and an item's name.
-    fn key(c: *Cursor) Error!SavedKey {
-        return switch (try c.int(u8)) {
-            0 => .{ .ref = .{ .handle = try c.int(u64) } },
-            1 => .{ .ref = .{ .id = try c.str(value.max_name, error.NameTooLong) } },
-            2 => .{ .item = try c.str(value.max_name, error.NameTooLong) },
-            else => error.BadKind,
-        };
-    }
+// A key as written: `0` and a handle, `1` and an id, or `2` and an item's name.
+fn readKey(r: *Reader) ReadError!SavedKey {
+    return switch (try r.int(u8)) {
+        0 => .{ .ref = .{ .handle = try r.int(u64) } },
+        1 => .{ .ref = .{ .id = try readName(r) } },
+        2 => .{ .item = try readName(r) },
+        else => error.BadKind,
+    };
+}
 
-    fn savedValue(c: *Cursor, arena: std.mem.Allocator, kind: Kind) Error!SavedValue {
-        return switch (kind) {
-            .boolean => .{ .boolean = switch (try c.int(u8)) {
-                0 => false,
-                1 => true,
-                else => return error.BadBoolean,
-            } },
-            .int => .{ .int = try c.int(i64) },
-            .one_of => .{ .one_of = try c.str(value.max_name, error.NameTooLong) },
-            .set_of => set: {
-                const n = try c.int(u16);
-                if (n > value.max_items) return error.TooManyItems;
-                const items = try arena.alloc([]const u8, n);
-                for (items) |*item| item.* = try c.str(value.max_name, error.NameTooLong);
-                break :set .{ .set_of = items };
-            },
-            .text => .{ .text = try c.str(value.max_text, error.TextTooLong) },
-            .ref => .{ .ref = switch (try c.int(u8)) {
-                0 => .{ .handle = try c.int(u64) },
-                1 => .{ .id = try c.str(value.max_name, error.NameTooLong) },
-                else => return error.BadKind,
-            } },
-        };
-    }
-};
+fn readValue(r: *Reader, arena: std.mem.Allocator, kind: Kind) ReadError!SavedValue {
+    return switch (kind) {
+        .boolean => .{ .boolean = switch (try r.int(u8)) {
+            0 => false,
+            1 => true,
+            else => return error.BadBoolean,
+        } },
+        .int => .{ .int = try r.int(i64) },
+        .one_of => .{ .one_of = try readName(r) },
+        .set_of => set: {
+            const items = try arena.alloc([]const u8, r.count(u16, value.max_items, name_bytes) catch |err| return over(err, error.TooManyItems));
+            for (items) |*item| item.* = try readName(r);
+            break :set .{ .set_of = items };
+        },
+        .text => .{ .text = try readText(r, value.max_text, error.TextTooLong) },
+        .ref => .{ .ref = switch (try r.int(u8)) {
+            0 => .{ .handle = try r.int(u64) },
+            1 => .{ .id = try readName(r) },
+            else => return error.BadKind,
+        } },
+    };
+}
 
 const testing = @import("testing.zig");
 
@@ -482,6 +483,21 @@ fn filled(gpa: std.mem.Allocator) !Memory {
     try m.set(testing.name, .{ .text = "Iris" });
     return m;
 }
+
+/// The people a host knows, by the handles of this run: margaret is 7 when saved and 70 after a restart, and hank is
+/// gone from the next run.
+const People = struct {
+    const names: RefNames = .{ .idOf = idOf, .handleOf = handleOf };
+
+    fn idOf(_: ?*const anyopaque, kind: []const u8, handle: u64) ?[]const u8 {
+        if (!std.mem.eql(u8, kind, "person")) return null;
+        return if (handle == 7) "margaret" else if (handle == 8) "hank" else null;
+    }
+
+    fn handleOf(_: ?*const anyopaque, kind: []const u8, id: []const u8) ?u64 {
+        return if (std.mem.eql(u8, kind, "person") and std.mem.eql(u8, id, "margaret")) 70 else null;
+    }
+};
 
 test "a scope's snapshot restores exactly, and leaves the other scopes alone" {
     const gpa = std.testing.allocator;
@@ -576,28 +592,16 @@ test "a ref a story names is saved by its id, any other by the host's handle" {
     const gpa = std.testing.allocator;
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const Names = struct {
-        // The host's handles this run, and the next run's: margaret is 7 now, 70 after a restart.
-        fn idOf(user: ?*const anyopaque, kind: []const u8, handle: u64) ?[]const u8 {
-            _ = user;
-            return if (std.mem.eql(u8, kind, "person") and handle == 7) "margaret" else null;
-        }
-        fn handleOf(user: ?*const anyopaque, kind: []const u8, id: []const u8) ?u64 {
-            _ = user;
-            return if (std.mem.eql(u8, kind, "person") and std.mem.eql(u8, id, "margaret")) 70 else null;
-        }
-    };
-    const names: RefNames = .{ .idOf = Names.idOf, .handleOf = Names.handleOf };
     var m: Memory = try .init(gpa, testing.schema);
     defer m.deinit();
     try m.set(testing.target, .{ .ref = 7 });
     try m.set(testing.ally, .{ .ref = 900 });
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try writeNamed(&m, &out.writer, testing.life_scope, 1, names);
+    try writeNamed(&m, &out.writer, testing.life_scope, 1, People.names);
     var again: Memory = try .init(gpa, testing.schema);
     defer again.deinit();
-    const report = try readNamed(&again, arena.allocator(), testing.life_scope, 1, out.written(), names);
+    const report = try readNamed(&again, arena.allocator(), testing.life_scope, 1, out.written(), People.names);
     try expect.equal(@as(usize, 0), report.lost.len);
     try expect.equal(@as(u64, 70), again.get(testing.target).ref);
     try expect.equal(@as(u64, 900), again.get(testing.ally).ref);
@@ -640,15 +644,6 @@ test "a fact kept per thing is saved key by key, each key named, and a key no lo
         .{ .name = "opinion", .scope = world, .kind = .int, .key = .{ .ref = "person" } },
         .{ .name = "mood", .scope = world, .kind = .boolean, .key = .{ .items = &.{ "calm", "angry" } } },
     } };
-    const Names = struct {
-        fn idOf(_: ?*const anyopaque, _: []const u8, handle: u64) ?[]const u8 {
-            return if (handle == 7) "margaret" else if (handle == 8) "hank" else null;
-        }
-        fn handleOf(_: ?*const anyopaque, _: []const u8, id: []const u8) ?u64 {
-            return if (std.mem.eql(u8, id, "margaret")) 70 else null;
-        }
-    };
-    const names: RefNames = .{ .idOf = Names.idOf, .handleOf = Names.handleOf };
     var m: Memory = try .init(gpa, per);
     defer m.deinit();
     try m.setKey(.fromRaw(0), 7, .{ .int = -50 });
@@ -656,12 +651,12 @@ test "a fact kept per thing is saved key by key, each key named, and a key no lo
     try m.setKey(.fromRaw(1), 1, .{ .boolean = true });
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try writeNamed(&m, &out.writer, world, 1, names);
+    try writeNamed(&m, &out.writer, world, 1, People.names);
     var again: Memory = try .init(gpa, per);
     defer again.deinit();
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const report = try readNamed(&again, arena.allocator(), world, 1, out.written(), names);
+    const report = try readNamed(&again, arena.allocator(), world, 1, out.written(), People.names);
     // margaret is 70 now; hank is gone from this run, and lost
     try expect.equal(@as(i64, -50), again.getKey(.fromRaw(0), 70).int);
     try expect.equal(@as(usize, 1), report.lost.len);
@@ -730,5 +725,71 @@ test "a fact kept per something else since it was saved is dropped, and the rest
         try std.testing.expectEqualStrings("opinion", report.dropped[0]);
         try expect.equal(@as(usize, 1), report.added.len);
         try std.testing.expectEqualStrings("opinion", report.added[0]);
+    }
+}
+
+test "a scope is saved as 0.3.0 saved it, and what 0.3.0 saved is restored" {
+    const gpa = std.testing.allocator;
+    const released = @embedFile("testdata/facts-0.3.0.bin");
+    const life = testing.life_scope;
+    const schema: schema_.Schema = .{ .scopes = testing.schema.scopes, .facts = testing.schema.facts ++ &[_]schema_.Decl{
+        .{ .name = "said", .scope = life, .kind = .text },
+        .{ .name = "opinion", .scope = life, .kind = .int, .key = .{ .ref = "person" } },
+        .{ .name = "mood", .scope = life, .kind = .boolean, .key = .{ .items = &.{ "calm", "angry" } } },
+    } };
+    const said: FactId = .fromRaw(8);
+    const opinion: FactId = .fromRaw(9);
+    const mood: FactId = .fromRaw(10);
+    var m: Memory = try .init(gpa, schema);
+    defer m.deinit();
+    try m.set(testing.life, .{ .one_of = 1 });
+    var kept: value.Set = .empty;
+    kept.set(0);
+    kept.set(2);
+    try m.set(testing.kept, .{ .set_of = kept });
+    try m.set(testing.met, .{ .boolean = true });
+    try m.set(testing.hour, .{ .int = -21 });
+    try m.set(testing.target, .{ .ref = 7 });
+    try m.set(testing.ally, .{ .ref = 900 });
+    try m.set(said, .{ .text = "N\u{e3}o." });
+    try m.setKey(opinion, 7, .{ .int = -50 });
+    try m.setKey(opinion, 901, .{ .int = 4 });
+    try m.setKey(mood, 1, .{ .boolean = true });
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try writeNamed(&m, &out.writer, life, 0xfeed, People.names);
+    try std.testing.expectEqualSlices(u8, released, out.written());
+
+    var again: Memory = try .init(gpa, schema);
+    defer again.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const report = try readNamed(&again, arena.allocator(), life, 0xfeed, released, People.names);
+    try std.testing.expect(report.same_story);
+    try expect.equal(@as(usize, 0), report.dropped.len + report.added.len + report.lost.len + report.clamped.len);
+    for ([_]FactId{ testing.life, testing.kept, testing.met, testing.hour, testing.ally, said }) |id| try std.testing.expect(again.get(id).eql(m.get(id)));
+    try expect.equal(@as(u64, 70), again.get(testing.target).ref);
+    try expect.equal(@as(i64, -50), again.getKey(opinion, 70).int);
+    try expect.equal(@as(i64, 4), again.getKey(opinion, 901).int);
+    try std.testing.expect(again.getKey(mood, 1).boolean);
+}
+
+test "a count the bytes could not hold is refused before memory is reserved for it" {
+    const gpa = std.testing.allocator;
+    var m: Memory = try .init(gpa, testing.schema);
+    defer m.deinit();
+    const head = magic ++ "\x02\x00" ++ "\x00\x00" ++ "\x00\x00\x00\x00\x00\x00\x00\x00" ++ "\x04\x00life";
+    const most = "\xff\xff\x00\x00";
+    const set = "\x01\x00\x00\x00" ++ "\x04\x00kept" ++ [_]u8{@backingInt(Kind.set_of)};
+    const cases = [_]struct { bytes: []const u8, reserved: usize }{
+        .{ .bytes = head ++ most, .reserved = 0 },
+        .{ .bytes = head ++ "\x00\x00\x00\x00" ++ most, .reserved = 0 },
+        .{ .bytes = head ++ set ++ "\x00\x01", .reserved = 1 }, // the one fact's place, and none for its items
+    };
+    for (cases) |case| {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        var failing: std.testing.FailingAllocator = .init(arena.allocator(), .{ .fail_index = case.reserved });
+        try expect.failure(error.Truncated, read(&m, failing.allocator(), testing.life_scope, 0, case.bytes));
     }
 }

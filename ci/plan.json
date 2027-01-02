@@ -49,12 +49,12 @@
         {
           "name": "source checks",
           "os": "ubuntu-latest",
-          "work": "fe941244b040c348495f3392622b25851c75bb8013b07cdb3ff1f9d8c732b854"
+          "work": "d8d8d8b11d005ba29c7a6b7eba20c0c9d37a5793bad945a0a739a7c90ecc8365"
         },
         {
           "name": "documented snippets",
           "os": "ubuntu-latest",
-          "work": "7ea8eea20cb0066066cd6312712ebd29453533008b0ff79e88724c28f46ab42e"
+          "work": "b28e49e0933abe9b8a28b57d21d2b1fa23af9884b4efed3e761d3d0ba8f0770c"
         },
         {
           "name": "test (ubuntu-latest, Debug)",
@@ -112,7 +112,7 @@
       "name": "nightly",
       "dispatch": true,
       "at_once": {
-        "jobs": 13,
+        "jobs": 14,
         "macos": 1
       },
       "jobs": [
@@ -122,9 +122,14 @@
           "work": "bb956ba26ace3b10e9bd2e9c0b8a90d1b35bac2e2e673760e9a8607bfc500138"
         },
         {
-          "name": "Linux release legs (ReleaseSafe, ReleaseFast, hardened, coverage)",
+          "name": "Linux release legs (ReleaseSafe, coverage)",
           "os": "ubuntu-latest",
-          "work": "71fb68ea8e07e349265196f18d84cf1fffb0b7621c8c9db77a9f98988a710d98"
+          "work": "5b9cd913994722903eab2092bcb31d27e56074075743577cd960f1aa23d6aec0"
+        },
+        {
+          "name": "Linux release legs (ReleaseFast, hardened)",
+          "os": "ubuntu-latest",
+          "work": "552c25119edef28796ba50a14fee36dedea13aaad0c2e98ce4c192d9f63b33f6"
         },
         {
           "name": "test (macos-latest, ReleaseSafe)",

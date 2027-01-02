@@ -39,6 +39,8 @@ const std = @import("std");
 const story = @import("../story.zig");
 const flow_ = @import("flow.zig");
 const text = @import("text.zig");
+const Reader = @import("../saved.zig").Reader;
+const Writer = @import("../saved.zig").Writer;
 const Places = @import("Places.zig");
 
 const NodeId = story.NodeId;
@@ -61,6 +63,9 @@ pub const RestoreError = error{
     BadCursors,
     UnsupportedVersion,
 };
+
+// What reading the bytes gives: the reader's errors are `BadCursors` to who asked for the restore.
+const ReadError = RestoreError || Reader.Error;
 
 /// What a restore could not keep.
 pub const Report = struct {
@@ -91,9 +96,16 @@ fn kindOf(s: *const story.Story, id: NodeId) u8 {
 
 /// Where each of `flows` is in `s`, as bytes; `places` are the story's.
 pub fn save(gpa: std.mem.Allocator, s: *const story.Story, places: *const Places, flows: []const flow_.Flow) SaveError![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    const w: Writer = .{ .gpa = gpa, .out = &out };
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    writeFlows(.{ .out = &out.writer }, s, places, flows) catch |err| return switch (err) {
+        error.WriteFailed => error.OutOfMemory, // all that can fail when writing to memory
+        error.AwaitingOutcome => |e| e,
+    };
+    return out.toOwnedSlice();
+}
+
+fn writeFlows(w: Writer, s: *const story.Story, places: *const Places, flows: []const flow_.Flow) (std.Io.Writer.Error || error{AwaitingOutcome})!void {
     try w.bytes(&magic);
     try w.int(u16, version);
     try w.int(u64, s.hash());
@@ -103,131 +115,117 @@ pub fn save(gpa: std.mem.Allocator, s: *const story.Story, places: *const Places
         if (!f.started or f.ended) continue;
         const at: ?NodeId = if (f.pending == .choices) f.pending.choices.node else f.at;
         // the line in hand is where the flow came to the step after it from
-        try w.anchor(s, places, at, if (f.hand) |h| h.node else null);
+        try writeAnchor(w, s, places, at, if (f.hand) |h| h.node else null);
         try w.int(u32, if (f.pending == .choices) 0 else f.effect_at);
         try w.int(u8, f.depth);
-        for (f.frames[0..f.depth]) |fr| try w.frame(s, places, fr);
-        try w.hand(s, places, f.hand);
+        for (f.frames[0..f.depth]) |fr| try writeFrame(w, s, places, fr);
+        try writeHand(w, s, places, f.hand);
     }
-    return out.toOwnedSlice(gpa);
 }
 
-const Writer = struct {
-    gpa: std.mem.Allocator,
-    out: *std.ArrayList(u8),
+// A name: a section's, a candidate's.
+fn writeName(w: Writer, name: []const u8) std.Io.Writer.Error!void {
+    try w.text(u16, name);
+}
 
-    fn bytes(w: Writer, b: []const u8) error{OutOfMemory}!void {
-        try w.out.appendSlice(w.gpa, b);
-    }
+// Step `at`; `after` the line the flow came straight to it from, where that is known.
+fn writeAnchor(w: Writer, s: *const story.Story, places: *const Places, at: ?NodeId, after: ?NodeId) std.Io.Writer.Error!void {
+    const id = at orelse return w.int(u8, 0);
+    const place = places.of.get(id.raw()) orelse return w.int(u8, 0);
+    try w.int(u8, 1);
+    try writeName(w, s.section(.fromRaw(place.section)).name);
+    try w.int(u32, place.place);
+    try w.int(u8, kindOf(s, id));
+    const line = lineOf(s, id);
+    try w.int(u64, line);
+    if (line != 0) return;
+    const held = after orelse return writeTrail(w, s, places, id);
+    // a step is found among its own section's, where a line that leads on to another's (a label there) is not
+    const from = places.of.get(held.raw()) orelse return writeTrail(w, s, places, id);
+    if (from.section != place.section) return writeTrail(w, s, places, id);
+    try w.int(u64, lineOf(s, held));
+    try writeName(w, "");
+    try w.int(u32, 1);
+    try w.bytes(&.{ 0, kindOf(s, id) });
+}
 
-    fn int(w: Writer, comptime T: type, v: T) error{OutOfMemory}!void {
-        var b: [@sizeOf(T)]u8 = undefined;
-        std.mem.writeInt(T, &b, v, .little);
-        try w.bytes(&b);
+// How step `id` is reached from the nearest line or choice before it, or from its section's start.
+fn writeTrail(w: Writer, s: *const story.Story, places: *const Places, id: NodeId) std.Io.Writer.Error!void {
+    var steps: u32 = 1;
+    var first = id.raw();
+    while (true) : (steps += 1) switch (places.of.get(first).?.from) { // a walk places each step it reached one from
+        .step => |x| if (lineOf(s, .fromRaw(x.node)) != 0) break else {
+            first = x.node;
+        },
+        .entry, .candidate => break,
+    };
+    var way: u8 = 0;
+    switch (places.of.get(first).?.from) {
+        .entry => {
+            try w.int(u64, 0);
+            try writeName(w, "");
+        },
+        .candidate => |c| {
+            try w.int(u64, 0);
+            try writeName(w, s.candidate(c).name);
+        },
+        // after choices, a choice's own steps are found by its id, however its choices are ordered
+        .step => |x| {
+            const from: NodeId = .fromRaw(x.node);
+            const taken = s.node(from).step == .choices and x.way > 0;
+            try w.int(u64, if (taken) s.text(s.choice(s.node(from).step.choices.choices.start + x.way - 1).text).line.raw() else lineOf(s, from));
+            try writeName(w, "");
+            way = @intFromBool(taken);
+        },
     }
+    try w.int(u32, steps);
+    const list = try w.out.writableSlice(2 * @as(usize, steps));
+    var step = id.raw();
+    var k: usize = steps;
+    while (k > 0) {
+        k -= 1;
+        list[2 * k + 1] = kindOf(s, .fromRaw(step));
+        list[2 * k] = if (k == 0) way else places.of.get(step).?.from.step.way;
+        if (k > 0) step = places.of.get(step).?.from.step.node;
+    }
+}
 
-    fn str(w: Writer, s: []const u8) error{OutOfMemory}!void {
-        try w.int(u16, @intCast(s.len)); // safe: names are at most a few hundred bytes
-        try w.bytes(s);
+fn writeHand(w: Writer, s: *const story.Story, places: *const Places, held: ?flow_.Hand) std.Io.Writer.Error!void {
+    const h = held orelse return w.int(u8, 0);
+    if (places.of.get(h.node.raw()) == null) return w.int(u8, 0);
+    try writeAnchor(w, s, places, h.node, null);
+    // restored where its slots changed and not asked for since: saved without them, to be filled afresh again
+    const filled = if (h.filled) |*x| x else return w.int(u8, 0);
+    try w.int(u8, filled.count);
+    for (0..filled.count) |k| {
+        try w.text(u32, filled.values[k]);
+        try w.int(u8, filled.branches[k] orelse no_branch);
+        try w.text(u32, filled.categories[k]);
     }
+}
 
-    fn text(w: Writer, s: []const u8) error{OutOfMemory}!void {
-        try w.int(u32, @intCast(s.len)); // safe: a slot's words, far below a u32
-        try w.bytes(s);
-    }
-
-    // Step `at`; `after` the line the flow came straight to it from, where that is known.
-    fn anchor(w: Writer, s: *const story.Story, places: *const Places, at: ?NodeId, after: ?NodeId) error{OutOfMemory}!void {
-        const id = at orelse return w.int(u8, 0);
-        const place = places.of.get(id.raw()) orelse return w.int(u8, 0);
-        try w.int(u8, 1);
-        try w.str(s.section(.fromRaw(place.section)).name);
-        try w.int(u32, place.place);
-        try w.int(u8, kindOf(s, id));
-        const line = lineOf(s, id);
-        try w.int(u64, line);
-        if (line != 0) return;
-        const held = after orelse return w.trail(s, places, id);
-        // a step is found among its own section's, where a line that leads on to another's (a label there) is not
-        const from = places.of.get(held.raw()) orelse return w.trail(s, places, id);
-        if (from.section != place.section) return w.trail(s, places, id);
-        try w.int(u64, lineOf(s, held));
-        try w.str("");
-        try w.int(u32, 1);
-        try w.bytes(&.{ 0, kindOf(s, id) });
-    }
-
-    // How step `id` is reached from the nearest line or choice before it, or from its section's start.
-    fn trail(w: Writer, s: *const story.Story, places: *const Places, id: NodeId) error{OutOfMemory}!void {
-        var steps: u32 = 1;
-        var first = id.raw();
-        while (true) : (steps += 1) switch (places.of.get(first).?.from) { // a walk places each step it reached one from
-            .step => |x| if (lineOf(s, .fromRaw(x.node)) != 0) break else {
-                first = x.node;
-            },
-            .entry, .candidate => break,
-        };
-        var way: u8 = 0;
-        switch (places.of.get(first).?.from) {
-            .entry => {
-                try w.int(u64, 0);
-                try w.str("");
-            },
-            .candidate => |c| {
-                try w.int(u64, 0);
-                try w.str(s.candidate(c).name);
-            },
-            // after choices, a choice's own steps are found by its id, however its choices are ordered
-            .step => |x| {
-                const from: NodeId = .fromRaw(x.node);
-                const taken = s.node(from).step == .choices and x.way > 0;
-                try w.int(u64, if (taken) s.text(s.choice(s.node(from).step.choices.choices.start + x.way - 1).text).line.raw() else lineOf(s, from));
-                try w.str("");
-                way = @intFromBool(taken);
-            },
-        }
-        try w.int(u32, steps);
-        const list = try w.out.addManyAsSlice(w.gpa, 2 * @as(usize, steps));
-        var step = id.raw();
-        var k: usize = steps;
-        while (k > 0) {
-            k -= 1;
-            list[2 * k + 1] = kindOf(s, .fromRaw(step));
-            list[2 * k] = if (k == 0) way else places.of.get(step).?.from.step.way;
-            if (k > 0) step = places.of.get(step).?.from.step.node;
-        }
-    }
-
-    fn hand(w: Writer, s: *const story.Story, places: *const Places, held: ?flow_.Hand) error{OutOfMemory}!void {
-        const h = held orelse return w.int(u8, 0);
-        if (places.of.get(h.node.raw()) == null) return w.int(u8, 0);
-        try w.anchor(s, places, h.node, null);
-        // restored where its slots changed and not asked for since: saved without them, to be filled afresh again
-        const filled = if (h.filled) |*x| x else return w.int(u8, 0);
-        try w.int(u8, filled.count);
-        for (0..filled.count) |k| {
-            try w.text(filled.values[k]);
-            try w.int(u8, filled.branches[k] orelse no_branch);
-            try w.text(filled.categories[k]);
-        }
-    }
-
-    fn frame(w: Writer, s: *const story.Story, places: *const Places, fr: flow_.Frame) error{OutOfMemory}!void {
-        try w.anchor(s, places, fr.back, null);
-        try w.int(u32, fr.effect_at);
-        const p = fr.pool orelse return w.int(u8, 0);
-        try w.int(u8, 1);
-        try w.str(s.section(p.section).name);
-        try w.int(u8, p.given);
-        try w.int(u8, p.picks.len);
-        for (p.picks.slice()) |c| try w.str(s.candidate(c).name);
-    }
-};
+fn writeFrame(w: Writer, s: *const story.Story, places: *const Places, fr: flow_.Frame) std.Io.Writer.Error!void {
+    try writeAnchor(w, s, places, fr.back, null);
+    try w.int(u32, fr.effect_at);
+    const p = fr.pool orelse return w.int(u8, 0);
+    try w.int(u8, 1);
+    try writeName(w, s.section(p.section).name);
+    try w.int(u8, p.given);
+    try w.int(u8, p.picks.len);
+    for (p.picks.slice()) |c| try writeName(w, s.candidate(c).name);
+}
 
 /// Puts the session's flows where `bytes` says, in this story, whose `places` are given; what could not be kept
 /// is reported.
 pub fn restore(gpa: std.mem.Allocator, s: *const story.Story, places: *const Places, flows: []flow_.Flow, bytes: []const u8) RestoreError!Report {
-    var r: Reader = .{ .b = bytes };
+    return readFlows(gpa, s, places, flows, bytes) catch |err| switch (err) {
+        error.TooShort, error.TooMany => error.BadCursors,
+        else => |e| e,
+    };
+}
+
+fn readFlows(gpa: std.mem.Allocator, s: *const story.Story, places: *const Places, flows: []flow_.Flow, bytes: []const u8) ReadError!Report {
+    var r: Reader = .{ .bytes = bytes };
     if (!std.mem.eql(u8, try r.take(magic.len), &magic)) return error.BadCursors;
     const saved = try r.int(u16);
     if (saved != version) return error.UnsupportedVersion;
@@ -239,7 +237,7 @@ pub fn restore(gpa: std.mem.Allocator, s: *const story.Story, places: *const Pla
         f.* = .{ .id = into.id, .arena = undefined };
         try readFlow(&r, s, places, f, &report);
     }
-    if (r.at != bytes.len) return error.BadCursors;
+    if (r.left() > 0) return error.BadCursors;
     // a held line's words, out of the save and into its flow's arena, where a step's words live
     for (read, flows) |*from, *into| if (from.hand) |*h| if (h.filled) |*filled| {
         const a = into.arena.allocator();
@@ -256,7 +254,7 @@ pub fn restore(gpa: std.mem.Allocator, s: *const story.Story, places: *const Pla
     return report;
 }
 
-fn readFlow(r: *Reader, s: *const story.Story, places: *const Places, f: *flow_.Flow, report: *Report) RestoreError!void {
+fn readFlow(r: *Reader, s: *const story.Story, places: *const Places, f: *flow_.Flow, report: *Report) ReadError!void {
     switch (try r.int(u8)) {
         0 => return,
         2 => {
@@ -268,14 +266,13 @@ fn readFlow(r: *Reader, s: *const story.Story, places: *const Places, f: *flow_.
         else => return error.BadCursors,
     }
     f.started = true;
-    const at = try r.position(s, places, report);
+    const at = try readPosition(r, s, places, report);
     f.effect_at = at.effect_at;
-    const depth = try r.int(u8);
-    if (depth > story.max_call_depth) return error.BadCursors;
+    const depth = try r.count(u8, story.max_call_depth, 1);
     var lost = at.lost;
     f.at = at.node;
     for (0..depth) |_| {
-        const fr = try r.frame(s, places, report);
+        const fr = try readFrame(r, s, places, report);
         lost = lost or fr.lost;
         f.frames[f.depth] = fr.frame;
         f.depth += 1;
@@ -291,17 +288,16 @@ fn readFlow(r: *Reader, s: *const story.Story, places: *const Places, f: *flow_.
 }
 
 // The line a flow held, found in this story; its slots as they were filled where the line still has them.
-fn readHand(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) RestoreError!?flow_.Hand {
-    const at = try r.anchor(s, places, report);
+fn readHand(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) ReadError!?flow_.Hand {
+    const at = try readAnchor(r, s, places, report);
     if (at.node == null and !at.lost) return null;
-    const count = try r.int(u8);
-    if (count > story.max_slots) return error.BadCursors;
-    var filled: text.Filled = .{ .count = count };
+    const count = try r.count(u8, story.max_slots, 1);
+    var filled: text.Filled = .{ .count = @intCast(count) }; // safe: at most max_slots
     for (0..count) |k| {
-        filled.values[k] = try r.text();
+        filled.values[k] = try readWords(r);
         const branch = try r.int(u8);
         filled.branches[k] = if (branch == no_branch) null else branch;
-        filled.categories[k] = try r.text();
+        filled.categories[k] = try readWords(r);
     }
     const node = at.node orelse {
         report.released +|= 1;
@@ -373,102 +369,89 @@ const Trail = struct {
     }
 };
 
-const Reader = struct {
-    b: []const u8,
-    at: usize = 0,
+// A name, borrowed from the bytes.
+fn readName(r: *Reader) ReadError![]const u8 {
+    return r.text(u16, std.math.maxInt(u16));
+}
 
-    fn take(r: *Reader, n: usize) RestoreError![]const u8 {
-        if (r.b.len - r.at < n) return error.BadCursors;
-        defer r.at += n;
-        return r.b[r.at..][0..n];
+// What a slot held, borrowed from the bytes.
+fn readWords(r: *Reader) ReadError![]const u8 {
+    return r.text(u32, std.math.maxInt(u32));
+}
+
+// A saved step and the effect to go on from in it. Part of a run of effects is no place in another step.
+fn readPosition(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) ReadError!Position {
+    const found = try readAnchor(r, s, places, report);
+    const effect_at = try r.int(u32);
+    if (found.other and effect_at > 0) return .{ .node = null, .effect_at = 0, .lost = true };
+    const within = if (found.node) |n| effect_at <= effectsLen(s, n) else false;
+    return .{ .node = found.node, .effect_at = if (within) effect_at else 0, .lost = found.lost };
+}
+
+// A saved step found in this story: where it was, else by its line id in its section; one with none by its trail.
+fn readAnchor(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) ReadError!Found {
+    switch (try r.int(u8)) {
+        0 => return .{ .node = null },
+        1 => {},
+        else => return error.BadCursors,
     }
-
-    fn int(r: *Reader, comptime T: type) RestoreError!T {
-        return std.mem.readInt(T, (try r.take(@sizeOf(T)))[0..@sizeOf(T)], .little);
-    }
-
-    fn str(r: *Reader) RestoreError![]const u8 {
-        return r.take(try r.int(u16));
-    }
-
-    fn text(r: *Reader) RestoreError![]const u8 {
-        return r.take(try r.int(u32));
-    }
-
-    // A saved step and the effect to go on from in it. Part of a run of effects is no place in another step.
-    fn position(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) RestoreError!Position {
-        const found = try r.anchor(s, places, report);
-        const effect_at = try r.int(u32);
-        if (found.other and effect_at > 0) return .{ .node = null, .effect_at = 0, .lost = true };
-        const within = if (found.node) |n| effect_at <= effectsLen(s, n) else false;
-        return .{ .node = found.node, .effect_at = if (within) effect_at else 0, .lost = found.lost };
-    }
-
-    // A saved step found in this story: where it was, else by its line id in its section; one with none by its trail.
-    fn anchor(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) RestoreError!Found {
-        switch (try r.int(u8)) {
-            0 => return .{ .node = null },
-            1 => {},
-            else => return error.BadCursors,
-        }
-        const name = try r.str();
-        const place = try r.int(u32);
-        const kind = try r.int(u8);
-        const line = try r.int(u64);
-        const led: ?Trail = if (line == 0) try r.trail() else null;
-        const section = s.sectionNamed(name) orelse return gone;
-        if (led) |t| {
-            const found = t.follow(s, places, section);
-            if (found.node) |n| if (places.of.get(n.raw())) |now| if (now.place != place) {
-                report.moved +|= 1;
-            };
-            return found;
-        }
-        const order = places.order[section.raw()].items;
-        if (place < order.len and fits(s, order[place], kind, line)) return .{ .node = .fromRaw(order[place]) };
-        for (order) |n| if (fits(s, n, kind, line)) {
+    const name = try readName(r);
+    const place = try r.int(u32);
+    const kind = try r.int(u8);
+    const line = try r.int(u64);
+    const led: ?Trail = if (line == 0) try readTrail(r) else null;
+    const section = s.sectionNamed(name) orelse return gone;
+    if (led) |t| {
+        const found = t.follow(s, places, section);
+        if (found.node) |n| if (places.of.get(n.raw())) |now| if (now.place != place) {
             report.moved +|= 1;
-            return .{ .node = .fromRaw(n) };
         };
-        return gone;
+        return found;
     }
+    const order = places.order[section.raw()].items;
+    if (place < order.len and fits(s, order[place], kind, line)) return .{ .node = .fromRaw(order[place]) };
+    for (order) |n| if (fits(s, n, kind, line)) {
+        report.moved +|= 1;
+        return .{ .node = .fromRaw(n) };
+    };
+    return gone;
+}
 
-    fn trail(r: *Reader) RestoreError!Trail {
-        const after: ?story.LineId = story.LineId.fromRaw(try r.int(u64)) catch null; // zero: from the section's start
-        const candidate = try r.str();
-        const steps = try r.int(u32);
-        if (steps == 0 or steps > (r.b.len - r.at) / 2) return error.BadCursors;
-        return .{ .after = after, .candidate = candidate, .steps = try r.take(2 * @as(usize, steps)) };
-    }
+fn readTrail(r: *Reader) ReadError!Trail {
+    const after: ?story.LineId = story.LineId.fromRaw(try r.int(u64)) catch null; // zero: from the section's start
+    const candidate = try readName(r);
+    const steps = try r.count(u32, std.math.maxInt(u32), 2);
+    if (steps == 0) return error.BadCursors;
+    return .{ .after = after, .candidate = candidate, .steps = try r.take(2 * steps) };
+}
 
-    fn frame(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) RestoreError!struct { frame: flow_.Frame, lost: bool } {
-        const back = try r.position(s, places, report);
-        var fr: flow_.Frame = .{ .back = back.node, .effect_at = back.effect_at };
-        switch (try r.int(u8)) {
-            0 => return .{ .frame = fr, .lost = back.lost },
-            1 => {},
-            else => return error.BadCursors,
-        }
-        const name = try r.str();
-        const given = try r.int(u8);
-        const count = try r.int(u8);
-        if (count > story.max_pick or given > count) return error.BadCursors;
-        const section = s.sectionNamed(name);
-        var p: flow_.Frame.Pool = .{ .section = section orelse .fromRaw(0), .picks = .{} };
-        for (0..count) |k| {
-            const candidate = try r.str();
-            const found = if (section) |sec| candidateNamed(s, sec, candidate) else null;
-            if (found) |c| {
-                p.picks.list[p.picks.len] = c;
-                p.picks.len += 1;
-                if (k < given) p.given += 1;
-            } else report.dropped +|= 1;
-        }
-        if (section == null) return .{ .frame = fr, .lost = true };
-        fr.pool = p;
-        return .{ .frame = fr, .lost = back.lost };
+fn readFrame(r: *Reader, s: *const story.Story, places: *const Places, report: *Report) ReadError!struct { frame: flow_.Frame, lost: bool } {
+    const back = try readPosition(r, s, places, report);
+    var fr: flow_.Frame = .{ .back = back.node, .effect_at = back.effect_at };
+    switch (try r.int(u8)) {
+        0 => return .{ .frame = fr, .lost = back.lost },
+        1 => {},
+        else => return error.BadCursors,
     }
-};
+    const name = try readName(r);
+    const given = try r.int(u8);
+    const count = try r.count(u8, story.max_pick, 2);
+    if (given > count) return error.BadCursors;
+    const section = s.sectionNamed(name);
+    var p: flow_.Frame.Pool = .{ .section = section orelse .fromRaw(0), .picks = .{} };
+    for (0..count) |k| {
+        const candidate = try readName(r);
+        const found = if (section) |sec| candidateNamed(s, sec, candidate) else null;
+        if (found) |c| {
+            p.picks.list[p.picks.len] = c;
+            p.picks.len += 1;
+            if (k < given) p.given += 1;
+        } else report.dropped +|= 1;
+    }
+    if (section == null) return .{ .frame = fr, .lost = true };
+    fr.pool = p;
+    return .{ .frame = fr, .lost = back.lost };
+}
 
 fn fits(s: *const story.Story, n: u32, kind: u8, line: u64) bool {
     const id: NodeId = .fromRaw(n);

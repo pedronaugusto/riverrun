@@ -1213,24 +1213,25 @@ Each layer is a folder beside its root file, and imports only those before it:
 
 ```
 syntax    files → a syntax tree that keeps every byte, with ranges, and back       built
-facts     types, scopes, the store interface, the default store, snapshots      needs nothing · built
+saved     saved bytes, read and written, a count held to the bytes left        needs nothing · built
+facts     types, scopes, the store interface, the default store, snapshots     saved · built
 story     the compiled format: builder, writer, validated reader               facts · built
 check     resolve and check the tree against a host's schema → a checked story  syntax, story, facts · built
 graph     how a checked story's sections lead to one another, and its counts    syntax, check · built
 compile   a checked story → the format, file by file, then linked              syntax, check, story, facts · built
 translate a language's PO file, written, brought up to date and held to a story  compile, check, story · built
 json      a compiled story and a scope's facts as JSON, on strand              story, facts · built
-run       the executor over the format and a store                             story, facts · built
+run       the executor over the format and a store                             story, facts, saved · built
 react     conditions watched as facts change, and rules fired over them        run, story, facts · built
 ffi       the C boundary: a header and the library behind it                   react, run, story, facts · built
 tools     the model every tool shows, and the program on ensign                 all · built
 ```
 
-The layers are three modules. `riverrun`, the runtime, is `facts`, `story`, `run` and `react` on std and aegis alone;
-`riverrun-compiler` is `syntax`, `check`, `graph`, `compile`, `translate` and `json`, standing on the runtime and adding
-xenoglyph (for widths and words) and strand (for JSON), both lazy dependencies. A game that only tells stories imports
-`riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a tool
-asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime
+The layers are three modules. `riverrun`, the runtime, is `saved`, `facts`, `story`, `run` and `react` on std and aegis
+alone; `riverrun-compiler` is `syntax`, `check`, `graph`, `compile`, `translate` and `json`, standing on the runtime and
+adding xenoglyph (for widths and words) and strand (for JSON), both lazy dependencies. A game that only tells stories
+imports `riverrun` and never fetches the compiler's dependencies; its build runs the compiler through `addStory`, and a
+tool asks for it with `riverrun.compiler(dep)`. `riverrun-tools` is `tools`, on the compiler and the runtime
 (`riverrun.tools(dep)`), and the program, `tools/riverrun.zig`, is its front, adding ensign, lazily, for its command
 line. `ffi` is no module: it is the root of the C library, on the runtime alone, compiled where that is asked for.
 *Protects:* a small runtime, and compile-time work that stays at build time.
