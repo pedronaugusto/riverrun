@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
 ### Added
 
 - `saved`: the `Reader` and the `Writer` of saved bytes that facts and flows are saved with, for a package that keeps
@@ -11,7 +13,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
-- Pins strand 0.21.0 and ensign 0.7.0.
+- Pins strand 0.21.0 and ensign 0.7.0; developed on preflight 0.29.0.
 
 ### Fixed
 

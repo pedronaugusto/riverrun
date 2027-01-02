@@ -25,7 +25,7 @@ bay add https://github.com/pedronaugusto/riverrun
 Without bay:
 
 ```sh
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
 ```
 
 The runtime is the `riverrun` module, on aegis alone. A game's build compiles its stories with `addStory`, which takes
